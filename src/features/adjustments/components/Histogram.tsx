@@ -2,6 +2,8 @@ import React, { useRef, useEffect, useCallback } from 'react';
 import * as filters from '@/features/adjustments/utils/filters';
 import { SlidersHorizontal } from 'lucide-react';
 import { useDocumentStore } from '@/stores/documentStore';
+import { useEditorStore } from '@/stores/editorStore';
+import { useShallow } from 'zustand/react/shallow';
 
 interface HistogramProps {
   inBlack: number;
@@ -16,17 +18,13 @@ export const Histogram: React.FC<HistogramProps> = ({
   onAutoLevels,
   shouldRender,
 }) => {
-  const { doc } = useDocumentStore();
+  const { doc, canvasRevision } = useDocumentStore(
+    useShallow((s) => ({ doc: s.doc, canvasRevision: s.canvasRevision }))
+  );
+  const theme = useEditorStore((s) => s.theme);
   const canvasHistRef = useRef<HTMLCanvasElement>(null);
   const histogramRef = useRef<number[]>([]);
-  const activeLayerRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (doc?.active_layer_id !== activeLayerRef.current) {
-      activeLayerRef.current = doc?.active_layer_id || null;
-      histogramRef.current = [];
-    }
-  }, [doc?.active_layer_id]);
+  const lastSignatureRef = useRef<string>('');
 
   const renderHistogram = useCallback(() => {
     const canvas = canvasHistRef.current;
@@ -34,49 +32,43 @@ export const Histogram: React.FC<HistogramProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    if (histogramRef.current.length === 0 && doc.active_layer_id) {
+    const sig = `${doc.active_layer_id ?? ''}|${canvasRevision}`;
+    if (lastSignatureRef.current !== sig && doc.active_layer_id) {
+      lastSignatureRef.current = sig;
       const sourceCanvas = document.getElementById(
         `layer-canvas-${doc.active_layer_id}`
       ) as HTMLCanvasElement | null;
-      if (sourceCanvas) {
-        const sCtx = sourceCanvas.getContext('2d');
-        if (sCtx) {
-          histogramRef.current = filters.computeHistogram(sCtx, doc.width, doc.height);
-        }
+      const sCtx = sourceCanvas?.getContext('2d');
+      if (sCtx) {
+        histogramRef.current = filters.computeHistogram(sCtx, doc.width, doc.height);
       }
     }
 
     const hist = histogramRef.current;
     const w = canvas.width;
     const h = canvas.height;
+    const isDark =
+      typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : true;
 
     ctx.clearRect(0, 0, w, h);
-
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, '#131418');
-    bgGrad.addColorStop(1, '#0b0c0e');
-    ctx.fillStyle = bgGrad;
+    ctx.fillStyle = isDark ? '#18191c' : '#f3f4f6';
     ctx.fillRect(0, 0, w, h);
 
     if (hist.length > 0) {
       const maxVal = Math.max(1, ...hist.slice(1, 255));
-      ctx.fillStyle = '#3b82f6';
+      ctx.fillStyle = isDark ? 'rgba(10, 132, 255, 0.72)' : 'rgba(0, 122, 255, 0.65)';
       ctx.beginPath();
       ctx.moveTo(0, h);
-
       for (let i = 0; i < 256; i++) {
         const x = (i / 255) * w;
         const barH = Math.min(h, (hist[i] / maxVal) * (h - 4));
-        const y = h - barH;
-        ctx.lineTo(x, y);
+        ctx.lineTo(x, h - barH);
       }
-
       ctx.lineTo(w, h);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Cutoff markers
     const blackX = (inBlack / 255) * w;
     const whiteX = (inWhite / 255) * w;
 
@@ -92,28 +84,29 @@ export const Histogram: React.FC<HistogramProps> = ({
     ctx.moveTo(whiteX, 0);
     ctx.lineTo(whiteX, h);
     ctx.stroke();
-  }, [doc, inBlack, inWhite]);
+  }, [doc, canvasRevision, inBlack, inWhite]);
 
   useEffect(() => {
     if (shouldRender) {
       renderHistogram();
     }
-  }, [shouldRender, renderHistogram]);
+  }, [shouldRender, renderHistogram, theme]);
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[10px] text-zinc-400 uppercase font-semibold">
-        <span>RGB Luminance</span>
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[10px] text-ps-muted uppercase font-semibold tracking-wider">
+        <span>Luminance</span>
         <button
+          type="button"
           onClick={onAutoLevels}
-          className="flex items-center space-x-1 text-blue-400 hover:text-blue-300 font-semibold cursor-pointer bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20 transition-colors"
+          className="flex items-center gap-1 text-ps-active hover:underline font-medium cursor-pointer"
         >
           <SlidersHorizontal size={10} />
           <span>Auto Tone</span>
         </button>
       </div>
-      <div className="rounded-lg border border-ps-border overflow-hidden bg-black/40 shadow-inner">
-        <canvas ref={canvasHistRef} width={250} height={70} className="w-full h-[70px] block" />
+      <div className="rounded border border-ps-border overflow-hidden bg-ps-bg">
+        <canvas ref={canvasHistRef} width={250} height={64} className="w-full h-16 block" />
       </div>
     </div>
   );

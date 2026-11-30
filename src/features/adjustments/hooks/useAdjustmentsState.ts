@@ -1,14 +1,35 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
+import { useShallow } from 'zustand/react/shallow';
+import { toast } from '@/stores/toastStore';
 import * as filters from '@/features/adjustments/utils/filters';
 import { persistCanvas } from '@/features/canvas/utils/persistCanvas';
 
 export type AdjustmentTab = 'brightness' | 'huesat' | 'levels' | 'blur' | 'quick';
 
-export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
-  const { doc, bumpCanvasRevision, pushCanvasSnapshot } = useDocumentStore();
+export interface LivePreviewParams {
+  b?: number;
+  c?: number;
+  h?: number;
+  s?: number;
+  l?: number;
+  r?: number;
+  inBlack?: number;
+  inGamma?: number;
+  inWhite?: number;
+  outBlack?: number;
+  outWhite?: number;
+}
 
-  // Sliders state
+export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
+  const { doc, bumpCanvasRevision, pushCanvasSnapshot } = useDocumentStore(
+    useShallow((s) => ({
+      doc: s.doc,
+      bumpCanvasRevision: s.bumpCanvasRevision,
+      pushCanvasSnapshot: s.pushCanvasSnapshot,
+    }))
+  );
+
   const [brightness, setBrightness] = useState(0);
   const [contrast, setContrast] = useState(0);
   const [hue, setHue] = useState(0);
@@ -16,7 +37,6 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
   const [lightness, setLightness] = useState(0);
   const [blurRadius, setBlurRadius] = useState(4);
 
-  // Levels state
   const [inBlack, setInBlack] = useState(0);
   const [inGamma, setInGamma] = useState(1.0);
   const [inWhite, setInWhite] = useState(255);
@@ -25,15 +45,42 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
 
   const baselineDataRef = useRef<ImageData | null>(null);
   const activeLayerRef = useRef<string | null>(null);
+  const rafRef = useRef<number | null>(null);
 
-  // Capture baseline layer image data
+  const resetSliders = useCallback(() => {
+    setBrightness(0);
+    setContrast(0);
+    setHue(0);
+    setSaturation(0);
+    setLightness(0);
+    setBlurRadius(4);
+    setInBlack(0);
+    setInGamma(1.0);
+    setInWhite(255);
+    setOutBlack(0);
+    setOutWhite(255);
+  }, []);
+
+  const restoreBaselinePixels = useCallback(
+    (layerId: string | null) => {
+      if (!layerId || !baselineDataRef.current) return;
+      const canvas = document.getElementById(`layer-canvas-${layerId}`) as HTMLCanvasElement | null;
+      const ctx = canvas?.getContext('2d');
+      if (ctx) {
+        ctx.putImageData(baselineDataRef.current, 0, 0);
+        bumpCanvasRevision();
+      }
+      baselineDataRef.current = null;
+    },
+    [bumpCanvasRevision]
+  );
+
   const captureBaseline = useCallback(() => {
-    if (!doc || !doc.active_layer_id) return null;
+    if (!doc?.active_layer_id) return null;
     const canvas = document.getElementById(
       `layer-canvas-${doc.active_layer_id}`
     ) as HTMLCanvasElement | null;
     if (!canvas || canvas.width === 0 || canvas.height === 0) return null;
-
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
@@ -47,32 +94,34 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
     }
   }, [doc]);
 
-  // Reset baseline when active layer changes
+  // Restore uncommitted preview when switching active layers or unmounting
   useEffect(() => {
-    if (doc?.active_layer_id !== activeLayerRef.current) {
-      baselineDataRef.current = null;
-      activeLayerRef.current = doc?.active_layer_id || null;
+    const prevLayerId = activeLayerRef.current;
+    if (prevLayerId && prevLayerId !== doc?.active_layer_id) {
+      restoreBaselinePixels(prevLayerId);
+      resetSliders();
     }
-  }, [doc?.active_layer_id]);
+    activeLayerRef.current = doc?.active_layer_id || null;
+  }, [doc?.active_layer_id, resetSliders, restoreBaselinePixels]);
 
-  // Realtime Live Preview Execution
-  const applyLivePreview = useCallback(
-    (
-      tab: AdjustmentTab,
-      params?: { b?: number; c?: number; h?: number; s?: number; l?: number; r?: number }
-    ) => {
-      if (
-        !doc ||
-        !doc.active_layer_id ||
-        doc.layers.find((layer) => layer.id === doc.active_layer_id)?.locked
-      )
-        return;
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      restoreBaselinePixels(activeLayerRef.current);
+    };
+  }, [restoreBaselinePixels]);
+
+  const runLivePreview = useCallback(
+    (tab: AdjustmentTab, params?: LivePreviewParams) => {
+      if (!doc?.active_layer_id) return;
+      const layer = doc.layers.find((l) => l.id === doc.active_layer_id);
+      if (layer?.locked) return;
+
       const canvas = document.getElementById(
         `layer-canvas-${doc.active_layer_id}`
       ) as HTMLCanvasElement | null;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return;
 
       let base = baselineDataRef.current;
       if (!base) {
@@ -80,7 +129,6 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
         if (!base) return;
       }
 
-      // Restore baseline first
       ctx.putImageData(base, 0, 0);
 
       const bVal = params?.b ?? brightness;
@@ -89,6 +137,11 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
       const sVal = params?.s ?? saturation;
       const lVal = params?.l ?? lightness;
       const rVal = params?.r ?? blurRadius;
+      const ibVal = params?.inBlack ?? inBlack;
+      const igVal = params?.inGamma ?? inGamma;
+      const iwVal = params?.inWhite ?? inWhite;
+      const obVal = params?.outBlack ?? outBlack;
+      const owVal = params?.outWhite ?? outWhite;
 
       switch (tab) {
         case 'brightness':
@@ -107,16 +160,7 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
           }
           break;
         case 'levels':
-          filters.applyLevels(
-            ctx,
-            doc.width,
-            doc.height,
-            inBlack,
-            inGamma,
-            inWhite,
-            outBlack,
-            outWhite
-          );
+          filters.applyLevels(ctx, doc.width, doc.height, ibVal, igVal, iwVal, obVal, owVal);
           break;
         default:
           break;
@@ -142,87 +186,93 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
     ]
   );
 
-  // Commit / Apply button
-  const handleApplyCommit = async () => {
-    if (!doc || !doc.active_layer_id) return;
+  // Throttle interactive slider drags to 1 frame per rAF
+  const applyLivePreview = useCallback(
+    (tab: AdjustmentTab, params?: LivePreviewParams) => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        runLivePreview(tab, params);
+      });
+    },
+    [runLivePreview]
+  );
 
-    if (doc.layers.find((layer) => layer.id === doc.active_layer_id)?.locked) return;
+  const handleApplyCommit = async () => {
+    if (!doc?.active_layer_id) return;
+    const layer = doc.layers.find((l) => l.id === doc.active_layer_id);
+    if (layer?.locked) {
+      toast.warning('Layer Locked', 'Unlock the layer before applying adjustments.');
+      return;
+    }
+
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
     const canvas = document.getElementById(
       `layer-canvas-${doc.active_layer_id}`
     ) as HTMLCanvasElement | null;
     if (!canvas) return;
-    applyLivePreview(currentTab);
+
+    runLivePreview(currentTab);
     pushCanvasSnapshot(`${currentTab} adjustment`);
     await persistCanvas(canvas, doc, doc.active_layer_id, `${currentTab} adjustment`);
 
-    // Refresh baseline with new state
     baselineDataRef.current = null;
-    captureBaseline();
+    resetSliders();
   };
 
-  // Revert / Reset
   const handleReset = () => {
-    if (!doc || !doc.active_layer_id) return;
-    if (baselineDataRef.current) {
-      const canvas = document.getElementById(
-        `layer-canvas-${doc.active_layer_id}`
-      ) as HTMLCanvasElement | null;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.putImageData(baselineDataRef.current, 0, 0);
-          bumpCanvasRevision();
-        }
-      }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    restoreBaselinePixels(doc?.active_layer_id || null);
+    resetSliders();
+  };
+
+  const handleQuickFilter = async (type: 'invert' | 'desaturate') => {
+    if (!doc?.active_layer_id) return;
+    const layer = doc.layers.find((l) => l.id === doc.active_layer_id);
+    if (layer?.locked) {
+      toast.warning('Layer Locked', 'Unlock the layer before applying filters.');
+      return;
     }
 
-    setBrightness(0);
-    setContrast(0);
-    setHue(0);
-    setSaturation(0);
-    setLightness(0);
-    setBlurRadius(4);
-    setInBlack(0);
-    setInGamma(1.0);
-    setInWhite(255);
-    setOutBlack(0);
-    setOutWhite(255);
-  };
-
-  // Quick Action Filters
-  const handleQuickFilter = async (type: 'invert' | 'desaturate') => {
-    if (!doc || !doc.active_layer_id) return;
     const canvas = document.getElementById(
       `layer-canvas-${doc.active_layer_id}`
     ) as HTMLCanvasElement | null;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        pushCanvasSnapshot(type === 'invert' ? 'Invert Colors' : 'Desaturate');
-        if (type === 'invert') filters.applyInvert(ctx, doc.width, doc.height);
-        else filters.applyDesaturate(ctx, doc.width, doc.height);
-        bumpCanvasRevision();
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
-        await persistCanvas(
-          canvas,
-          doc,
-          doc.active_layer_id,
-          type === 'invert' ? 'Invert Colors' : 'Desaturate'
-        );
-        baselineDataRef.current = null;
-        captureBaseline();
-      }
-    }
+    pushCanvasSnapshot(type === 'invert' ? 'Invert Colors' : 'Desaturate');
+    if (type === 'invert') filters.applyInvert(ctx, doc.width, doc.height);
+    else filters.applyDesaturate(ctx, doc.width, doc.height);
+    bumpCanvasRevision();
+
+    await persistCanvas(
+      canvas,
+      doc,
+      doc.active_layer_id,
+      type === 'invert' ? 'Invert Colors' : 'Desaturate'
+    );
+    baselineDataRef.current = null;
   };
 
   const handleAutoLevels = () => {
-    if (!doc || !doc.active_layer_id) return;
+    if (!doc?.active_layer_id) return;
+    const layer = doc.layers.find((l) => l.id === doc.active_layer_id);
+    if (layer?.locked) {
+      toast.warning('Layer Locked', 'Unlock the layer before applying Auto Tone.');
+      return;
+    }
     const canvas = document.getElementById(
       `layer-canvas-${doc.active_layer_id}`
     ) as HTMLCanvasElement | null;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
     const hist = filters.computeHistogram(ctx, doc.width, doc.height);
     let autoBlack = 0;
@@ -243,8 +293,7 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
     setInBlack(autoBlack);
     setInWhite(autoWhite);
     setInGamma(1.0);
-
-    applyLivePreview('levels');
+    runLivePreview('levels', { inBlack: autoBlack, inWhite: autoWhite, inGamma: 1.0 });
   };
 
   return {

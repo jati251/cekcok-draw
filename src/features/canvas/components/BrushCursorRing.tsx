@@ -3,7 +3,6 @@ import { ToolType, BrushSettings } from '@/types';
 
 interface Props {
   isHovering: boolean;
-  mousePos?: { clientX: number; clientY: number } | null;
   activeTool: ToolType;
   brushSettings: BrushSettings;
   zoom: number;
@@ -11,18 +10,18 @@ interface Props {
 
 export const BrushCursorRing: React.FC<Props> = ({
   isHovering,
-  mousePos,
   activeTool,
   brushSettings,
   zoom,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastClientPosRef = useRef({ x: -1000, y: -1000 });
 
-  // Real-time zero-latency hardware cursor tracking via direct DOM transform
+  // Zero-latency direct DOM cursor tracking (zero React re-renders on pointermove)
   useEffect(() => {
-    if (!isHovering) return;
-
     const handlePointerMove = (e: PointerEvent) => {
+      lastClientPosRef.current.x = e.clientX;
+      lastClientPosRef.current.y = e.clientY;
       if (containerRef.current) {
         containerRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
       }
@@ -30,6 +29,12 @@ export const BrushCursorRing: React.FC<Props> = ({
 
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     return () => window.removeEventListener('pointermove', handlePointerMove);
+  }, []);
+
+  useEffect(() => {
+    if (isHovering && containerRef.current) {
+      containerRef.current.style.transform = `translate3d(${lastClientPosRef.current.x}px, ${lastClientPosRef.current.y}px, 0) translate(-50%, -50%)`;
+    }
   }, [isHovering]);
 
   const isDrawingTools =
@@ -61,9 +66,6 @@ export const BrushCursorRing: React.FC<Props> = ({
             ? 'border-cyan-400'
             : 'border-white';
 
-  const initialX = mousePos?.clientX ?? -1000;
-  const initialY = mousePos?.clientY ?? -1000;
-
   return (
     <div
       ref={containerRef}
@@ -71,23 +73,18 @@ export const BrushCursorRing: React.FC<Props> = ({
         position: 'fixed',
         left: 0,
         top: 0,
-        transform: `translate3d(${initialX}px, ${initialY}px, 0) translate(-50%, -50%)`,
+        transform: 'translate3d(-1000px, -1000px, 0) translate(-50%, -50%)',
         width: `${brushScreenRadius * 2}px`,
         height: `${brushScreenRadius * 2}px`,
       }}
       className="pointer-events-none z-50 transition-none flex items-center justify-center will-change-transform"
     >
-      {/* 1. Pixel Art: Square Cursor */}
       {brushType === 'pixel' && activeTool === 'brush' ? (
         <div
-          style={{
-            width: `${brushScreenRadius * 2}px`,
-            height: `${brushScreenRadius * 2}px`,
-          }}
+          style={{ width: `${brushScreenRadius * 2}px`, height: `${brushScreenRadius * 2}px` }}
           className={`border shadow-[0_0_0_1px_rgba(0,0,0,0.8)] ${borderColor}`}
         />
       ) : brushType === 'calligraphy' && activeTool === 'brush' ? (
-        /* 2. Calligraphy: Angled Flat Ellipse Nib */
         <div
           style={{
             width: `${brushScreenRadius * 2}px`,
@@ -97,7 +94,6 @@ export const BrushCursorRing: React.FC<Props> = ({
           className={`rounded-full border shadow-[0_0_0_1px_rgba(0,0,0,0.8)] ${borderColor}`}
         />
       ) : brushType === 'marker' && activeTool === 'brush' ? (
-        /* 3. Marker: Angled Flat Chisel Rectangle */
         <div
           style={{
             width: `${brushScreenRadius * 2}px`,
@@ -107,26 +103,16 @@ export const BrushCursorRing: React.FC<Props> = ({
           className={`rounded-sm border shadow-[0_0_0_1px_rgba(0,0,0,0.8)] ${borderColor}`}
         />
       ) : brushType === 'spray' && activeTool === 'brush' ? (
-        /* 4. Spray: Dashed dispersion perimeter */
         <div
-          style={{
-            width: `${brushScreenRadius * 2}px`,
-            height: `${brushScreenRadius * 2}px`,
-          }}
+          style={{ width: `${brushScreenRadius * 2}px`, height: `${brushScreenRadius * 2}px` }}
           className={`rounded-full border border-dashed shadow-[0_0_0_1px_rgba(0,0,0,0.8)] ${borderColor}`}
         />
       ) : (
-        /* 5. Standard Round / Natural Texture Brushes */
         <>
           <div
-            style={{
-              width: `${brushScreenRadius * 2}px`,
-              height: `${brushScreenRadius * 2}px`,
-            }}
+            style={{ width: `${brushScreenRadius * 2}px`, height: `${brushScreenRadius * 2}px` }}
             className={`rounded-full border shadow-[0_0_0_1px_rgba(0,0,0,0.8)] ${borderColor}`}
           />
-
-          {/* Inner Hardness Indicator Circle */}
           {brushSettings.hardness < 0.95 && activeTool !== 'smudge' && (
             <div
               style={{
@@ -143,7 +129,6 @@ export const BrushCursorRing: React.FC<Props> = ({
         </>
       )}
 
-      {/* Center Precision Crosshair Dot */}
       <div className="absolute left-1/2 top-1/2 w-1 h-1 bg-white border border-black transform -translate-x-1/2 -translate-y-1/2 rounded-full" />
     </div>
   );

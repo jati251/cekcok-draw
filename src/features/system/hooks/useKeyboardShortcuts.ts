@@ -4,6 +4,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import * as bridge from '@/services/tauriBridge';
 import { saveProjectFile } from '@/features/document/utils/project';
 import { initiateFreeTransform } from '@/features/canvas/utils/transformUtils';
+import { toast } from '@/stores/toastStore';
 import { ToolType } from '@/types';
 
 interface KeyboardShortcutActions {
@@ -18,171 +19,150 @@ interface KeyboardShortcutActions {
   handleDesaturate: () => void;
 }
 
-export const useKeyboardShortcuts = ({
-  onOpenNewDoc,
-  onOpenOpenFile,
-  onOpenCanvasSize,
-  onOpenExport,
-  onOpenHueSaturation,
-  onOpenHelpModal,
-  onOpenPreferences,
-  handleInvert,
-  handleDesaturate,
-}: KeyboardShortcutActions) => {
-  const { triggerUndo, triggerRedo, addNewLayer, doc } = useDocumentStore();
-  const {
-    setActiveTool,
-    increaseBrushSize,
-    decreaseBrushSize,
-    setBrushSettings,
-    brushSettings,
-    showRulers,
-    setShowRulers,
-    showGrid,
-    setShowGrid,
-    setSelection,
-    setPrimaryColor,
-    setSecondaryColor,
-    swapColors,
-    setZoom,
-    resetView,
-    setIsPreferencesOpen,
-  } = useEditorStore();
+const PAINT_OPACITY_TOOLS = new Set<ToolType>([
+  'brush',
+  'eraser',
+  'smudge',
+  'blur',
+  'dodge',
+  'burn',
+  'paint_bucket',
+  'gradient',
+]);
 
+export const useKeyboardShortcuts = (actions: KeyboardShortcutActions) => {
   const previousToolBeforeSpaceRef = useRef<ToolType | null>(null);
   const isSpacePressedRef = useRef(false);
-
-  const actionsRef = useRef<KeyboardShortcutActions>({
-    onOpenNewDoc,
-    onOpenOpenFile,
-    onOpenCanvasSize,
-    onOpenExport,
-    onOpenHueSaturation,
-    onOpenHelpModal,
-    onOpenPreferences,
-    handleInvert,
-    handleDesaturate,
-  });
-
+  const actionsRef = useRef<KeyboardShortcutActions>(actions);
   useEffect(() => {
-    actionsRef.current = {
-      onOpenNewDoc,
-      onOpenOpenFile,
-      onOpenCanvasSize,
-      onOpenExport,
-      onOpenHueSaturation,
-      onOpenHelpModal,
-      onOpenPreferences,
-      handleInvert,
-      handleDesaturate,
-    };
+    actionsRef.current = actions;
   });
 
+  // Zero Zustand subscriptions here — read state on demand inside event handlers
+  // so App never re-renders on cursor movement or drawing strokes.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
-        return;
-      }
-      if (useEditorStore.getState().activeTextNode) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) || target.isContentEditable)
+      ) {
         return;
       }
 
-      // Spacebar hold to pan (Photoshop / Figma behavior)
+      const editor = useEditorStore.getState();
+      const docStore = useDocumentStore.getState();
+
+      // Command Palette shortcut (⌘K / Ctrl+K) always works unless typing in an input
+      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
+      if (isCmdOrCtrl && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        editor.setIsCommandPaletteOpen(!editor.isCommandPaletteOpen);
+        return;
+      }
+
+      // Skip canvas shortcuts if a native modal dialog or text editor is active
+      if (editor.activeTextNode || document.querySelector('dialog[open]')) {
+        return;
+      }
+
+      // Spacebar hold to pan
       if (e.code === 'Space' && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         if (!isSpacePressedRef.current) {
           isSpacePressedRef.current = true;
-          const currentTool = useEditorStore.getState().activeTool;
-          if (currentTool !== 'hand') {
-            previousToolBeforeSpaceRef.current = currentTool;
-            setActiveTool('hand');
+          if (editor.activeTool !== 'hand') {
+            previousToolBeforeSpaceRef.current = editor.activeTool;
+            editor.setActiveTool('hand');
           }
         }
         return;
       }
 
-      const isCmdOrCtrl = e.metaKey || e.ctrlKey;
-
       if (isCmdOrCtrl) {
-        if (e.key.toLowerCase() === 'z') {
+        const key = e.key.toLowerCase();
+        if (key === 'z') {
           e.preventDefault();
-          if (e.shiftKey) triggerRedo();
-          else triggerUndo();
-        } else if (e.key.toLowerCase() === 'y') {
+          if (e.shiftKey) void docStore.triggerRedo();
+          else void docStore.triggerUndo();
+        } else if (key === 'y') {
           e.preventDefault();
-          triggerRedo();
-        } else if (e.key.toLowerCase() === 'n') {
+          void docStore.triggerRedo();
+        } else if (key === 'n') {
           e.preventDefault();
-          if (e.shiftKey) addNewLayer();
+          if (e.shiftKey) void docStore.addNewLayer();
           else actionsRef.current.onOpenNewDoc();
         } else if (e.key === ',') {
           e.preventDefault();
-          if (actionsRef.current.onOpenPreferences) {
-            actionsRef.current.onOpenPreferences();
-          } else {
-            setIsPreferencesOpen(true);
-          }
-        } else if (e.key.toLowerCase() === 'o') {
+          if (actionsRef.current.onOpenPreferences) actionsRef.current.onOpenPreferences();
+          else editor.setIsPreferencesOpen(true);
+        } else if (key === 'o') {
           e.preventDefault();
           actionsRef.current.onOpenOpenFile?.();
-        } else if (e.key.toLowerCase() === 's') {
+        } else if (key === 's') {
           e.preventDefault();
-          saveProjectFile(e.shiftKey);
-        } else if (e.key.toLowerCase() === 't') {
+          void saveProjectFile(e.shiftKey);
+        } else if (key === 't') {
           e.preventDefault();
           initiateFreeTransform();
-        } else if (e.altKey && e.key.toLowerCase() === 'c') {
+        } else if (e.altKey && key === 'c') {
           e.preventDefault();
           actionsRef.current.onOpenCanvasSize?.();
-        } else if (e.key.toLowerCase() === 'e') {
+        } else if (key === 'e') {
           e.preventDefault();
           if (e.shiftKey) {
             actionsRef.current.onOpenExport();
-          } else {
-            const currentDoc = useDocumentStore.getState().doc;
-            if (currentDoc?.active_layer_id) {
-              useDocumentStore.getState().mergeDown(currentDoc.active_layer_id);
-            }
+          } else if (docStore.doc?.active_layer_id) {
+            void docStore.mergeDown(docStore.doc.active_layer_id);
           }
-        } else if (e.key.toLowerCase() === 'u' && !e.shiftKey) {
+        } else if (key === 'u' && !e.shiftKey) {
           e.preventDefault();
-          useEditorStore.getState().setActiveAdjustmentTab('huesat');
-        } else if (e.key.toLowerCase() === 'l') {
+          editor.setActiveAdjustmentTab('huesat');
+        } else if (key === 'l') {
           e.preventDefault();
-          useEditorStore.getState().setActiveAdjustmentTab('levels');
-        } else if (e.key.toLowerCase() === 'r') {
+          editor.setActiveAdjustmentTab('levels');
+        } else if (key === 'r') {
           e.preventDefault();
-          setShowRulers(!showRulers);
+          editor.setShowRulers(!editor.showRulers);
         } else if (e.key === "'") {
           e.preventDefault();
-          setShowGrid(!showGrid);
-        } else if (e.key.toLowerCase() === 'd') {
+          editor.setShowGrid(!editor.showGrid);
+        } else if (key === 'd') {
           e.preventDefault();
-          setSelection(null);
-        } else if (e.key.toLowerCase() === 'a') {
+          editor.setSelection(null);
+        } else if (key === 'a') {
           e.preventDefault();
-          if (doc) setSelection({ x: 0, y: 0, width: doc.width, height: doc.height, active: true });
-        } else if (e.key.toLowerCase() === 'j') {
+          if (docStore.doc) {
+            editor.setSelection({
+              x: 0,
+              y: 0,
+              width: docStore.doc.width,
+              height: docStore.doc.height,
+              active: true,
+            });
+          }
+        } else if (key === 'j') {
           e.preventDefault();
-          useDocumentStore.getState().duplicateLayer();
-        } else if (e.key.toLowerCase() === 'i') {
+          void docStore.duplicateLayer();
+        } else if (key === 'i') {
           e.preventDefault();
           actionsRef.current.handleInvert();
-        } else if (e.key.toLowerCase() === 'u' && e.shiftKey) {
+        } else if (key === 'u' && e.shiftKey) {
           e.preventDefault();
           actionsRef.current.handleDesaturate();
         } else if (e.key === '0') {
           e.preventDefault();
-          resetView();
+          editor.requestFitView();
         } else if (e.key === '1') {
           e.preventDefault();
-          setZoom(1.0);
+          editor.setZoom(1.0);
+          editor.setPan({ x: 0, y: 0 });
         } else if (e.key === '=' || e.key === '+') {
           e.preventDefault();
-          setZoom((z) => Math.min(32, z * 1.25));
+          editor.setZoom((z) => Math.min(32, z * 1.25));
         } else if (e.key === '-') {
           e.preventDefault();
-          setZoom((z) => Math.max(0.05, z / 1.25));
+          editor.setZoom((z) => Math.max(0.05, z / 1.25));
         }
         return;
       }
@@ -193,146 +173,124 @@ export const useKeyboardShortcuts = ({
         return;
       }
 
-      // Delete / Backspace clears current active selection
+      // Delete / Backspace clears current active selection safely
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        const sel = useEditorStore.getState().selection;
-        const currentDoc = useDocumentStore.getState().doc;
+        const sel = editor.selection;
+        const currentDoc = docStore.doc;
         if (sel && sel.active && currentDoc && currentDoc.active_layer_id) {
+          const activeLayer = currentDoc.layers.find((l) => l.id === currentDoc.active_layer_id);
+          if (activeLayer?.locked) {
+            toast.warning('Layer Locked', 'Unlock the layer before clearing selection.');
+            return;
+          }
           e.preventDefault();
           const canvas = document.getElementById(
             `layer-canvas-${currentDoc.active_layer_id}`
           ) as HTMLCanvasElement | null;
-          if (canvas) {
-            const ctx = canvas.getContext('2d');
-            if (ctx) {
-              ctx.save();
-              if (sel.path && sel.path.length > 2) {
-                ctx.beginPath();
-                ctx.moveTo(sel.path[0].x, sel.path[0].y);
-                for (let i = 1; i < sel.path.length; i++) {
-                  ctx.lineTo(sel.path[i].x, sel.path[i].y);
-                }
-                ctx.closePath();
-                ctx.clip();
-                ctx.clearRect(0, 0, currentDoc.width, currentDoc.height);
+          const ctx = canvas?.getContext('2d');
+          if (canvas && ctx) {
+            const x = Math.max(0, Math.floor(sel.x));
+            const y = Math.max(0, Math.floor(sel.y));
+            const w = Math.min(currentDoc.width, Math.ceil(sel.x + sel.width)) - x;
+            const h = Math.min(currentDoc.height, Math.ceil(sel.y + sel.height)) - y;
+            if (w <= 0 || h <= 0) return;
 
-                // Read back erased pixels and push to Rust
-                const imgData = ctx.getImageData(sel.x, sel.y, sel.width, sel.height);
-                bridge.writeLayerPixels(
-                  sel.x,
-                  sel.y,
-                  sel.width,
-                  sel.height,
-                  new Uint8Array(imgData.data.buffer),
-                  currentDoc.active_layer_id
-                );
-              } else if (sel.width > 0 && sel.height > 0) {
-                ctx.clearRect(sel.x, sel.y, sel.width, sel.height);
-                const imgData = ctx.getImageData(sel.x, sel.y, sel.width, sel.height);
-                bridge.writeLayerPixels(
-                  sel.x,
-                  sel.y,
-                  sel.width,
-                  sel.height,
-                  new Uint8Array(imgData.data.buffer),
-                  currentDoc.active_layer_id
-                );
+            ctx.save();
+            if (sel.path && sel.path.length > 2) {
+              ctx.beginPath();
+              ctx.moveTo(sel.path[0].x, sel.path[0].y);
+              for (let i = 1; i < sel.path.length; i++) {
+                ctx.lineTo(sel.path[i].x, sel.path[i].y);
               }
-              ctx.restore();
-              useDocumentStore.getState().bumpCanvasRevision();
-              bridge.commitStrokeHistory('Clear Selection (Delete)');
+              ctx.closePath();
+              ctx.clip();
+              ctx.clearRect(x, y, w, h);
+            } else {
+              ctx.clearRect(x, y, w, h);
             }
+            ctx.restore();
+
+            docStore.bumpCanvasRevision();
+            const imgData = ctx.getImageData(x, y, w, h);
+            void bridge
+              .writeLayerPixels(
+                x,
+                y,
+                w,
+                h,
+                new Uint8Array(imgData.data.buffer),
+                currentDoc.active_layer_id,
+                'Clear Selection'
+              )
+              .then(() => useDocumentStore.getState().refreshHistory())
+              .catch((err) => toast.error('Clear selection failed', String(err)));
           }
         }
         return;
       }
 
-      // Quick Numeric Opacity Keys (1 = 10%, 5 = 50%, 0 = 100%)
-      if (e.key >= '1' && e.key <= '9') {
-        setBrushSettings({ opacity: Number(e.key) / 10 });
-        return;
-      } else if (e.key === '0') {
-        setBrushSettings({ opacity: 1.0 });
-        return;
-      }
-
-      // Single-Key Tool Shortcuts
-      if (e.key === '[') decreaseBrushSize(5);
-      else if (e.key === ']') increaseBrushSize(5);
-      else if (e.key === '{')
-        setBrushSettings({ hardness: Math.max(0, brushSettings.hardness - 0.1) });
-      else if (e.key === '}')
-        setBrushSettings({ hardness: Math.min(1, brushSettings.hardness + 0.1) });
-      else if (e.key.toLowerCase() === 'x') swapColors();
-      else if (e.key.toLowerCase() === 'd') {
-        setPrimaryColor('#000000');
-        setSecondaryColor('#ffffff');
-      } else if (e.key.toLowerCase() === 'v') setActiveTool('move');
-      else if (e.key.toLowerCase() === 'c') setActiveTool('crop');
-      else if (e.key.toLowerCase() === 'm') setActiveTool('selection');
-      else if (e.key.toLowerCase() === 'l') setActiveTool('lasso');
-      else if (e.key.toLowerCase() === 'b') setActiveTool('brush');
-      else if (e.key.toLowerCase() === 'e') setActiveTool('eraser');
-      else if (e.key.toLowerCase() === 'u') setActiveTool('shape');
-      else if (e.key.toLowerCase() === 't') setActiveTool('text');
-      else if (e.key.toLowerCase() === 'r') setActiveTool(e.shiftKey ? 'blur' : 'smudge');
-      else if (e.key.toLowerCase() === 'o') setActiveTool(e.shiftKey ? 'burn' : 'dodge');
-      else if (e.key.toLowerCase() === 'g') setActiveTool(e.shiftKey ? 'paint_bucket' : 'gradient');
-      else if (e.key.toLowerCase() === 'i') setActiveTool('eyedropper');
-      else if (e.key.toLowerCase() === 'h') setActiveTool('hand');
-      else if (e.key.toLowerCase() === 'z') setActiveTool('zoom');
-    };
-
-    const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
-        if (isSpacePressedRef.current) {
-          isSpacePressedRef.current = false;
-          if (previousToolBeforeSpaceRef.current) {
-            setActiveTool(previousToolBeforeSpaceRef.current);
-            previousToolBeforeSpaceRef.current = null;
-          }
+      // Quick Numeric Opacity Keys (only for painting/fill tools)
+      if (PAINT_OPACITY_TOOLS.has(editor.activeTool)) {
+        if (e.key >= '1' && e.key <= '9') {
+          editor.setBrushSettings({ opacity: Number(e.key) / 10 });
+          return;
+        } else if (e.key === '0') {
+          editor.setBrushSettings({ opacity: 1.0 });
+          return;
         }
       }
+
+      // Single-Key Tool & View Shortcuts
+      const lower = e.key.toLowerCase();
+      if (e.key === '[') editor.decreaseBrushSize(5);
+      else if (e.key === ']') editor.increaseBrushSize(5);
+      else if (e.key === '{') {
+        editor.setBrushSettings({ hardness: Math.max(0, editor.brushSettings.hardness - 0.1) });
+      } else if (e.key === '}') {
+        editor.setBrushSettings({ hardness: Math.min(1, editor.brushSettings.hardness + 0.1) });
+      } else if (lower === 'x') editor.swapColors();
+      else if (lower === 'd') {
+        editor.setPrimaryColor('#000000');
+        editor.setSecondaryColor('#ffffff');
+      } else if (lower === 'f' && e.shiftKey) {
+        editor.toggleCanvasFlipH();
+      } else if (lower === 'v') editor.setActiveTool('move');
+      else if (lower === 'c') editor.setActiveTool('crop');
+      else if (lower === 'm') editor.setActiveTool('selection');
+      else if (lower === 'l') editor.setActiveTool('lasso');
+      else if (lower === 'b') editor.setActiveTool('brush');
+      else if (lower === 'e') editor.setActiveTool('eraser');
+      else if (lower === 'u') editor.setActiveTool('shape');
+      else if (lower === 't') editor.setActiveTool('text');
+      else if (lower === 'r') editor.setActiveTool(e.shiftKey ? 'blur' : 'smudge');
+      else if (lower === 'o') editor.setActiveTool(e.shiftKey ? 'burn' : 'dodge');
+      else if (lower === 'g') editor.setActiveTool(e.shiftKey ? 'paint_bucket' : 'gradient');
+      else if (lower === 'i') editor.setActiveTool('eyedropper');
+      else if (lower === 'h') editor.setActiveTool('hand');
+      else if (lower === 'z') editor.setActiveTool('zoom');
     };
 
-    const handleBlur = () => {
+    const restoreSpaceTool = () => {
       if (isSpacePressedRef.current) {
         isSpacePressedRef.current = false;
         if (previousToolBeforeSpaceRef.current) {
-          setActiveTool(previousToolBeforeSpaceRef.current);
+          useEditorStore.getState().setActiveTool(previousToolBeforeSpaceRef.current);
           previousToolBeforeSpaceRef.current = null;
         }
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') restoreSpaceTool();
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
+    window.addEventListener('blur', restoreSpaceTool);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('blur', restoreSpaceTool);
     };
-  }, [
-    triggerUndo,
-    triggerRedo,
-    addNewLayer,
-    doc,
-    showRulers,
-    setShowRulers,
-    showGrid,
-    setShowGrid,
-    setSelection,
-    setPrimaryColor,
-    setSecondaryColor,
-    swapColors,
-    setZoom,
-    resetView,
-    setIsPreferencesOpen,
-    decreaseBrushSize,
-    increaseBrushSize,
-    setBrushSettings,
-    brushSettings.hardness,
-    setActiveTool,
-  ]);
+  }, []);
 };

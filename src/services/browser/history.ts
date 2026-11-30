@@ -69,9 +69,12 @@ export function removeBrowserPixels(id: string) {
   pixels.delete(id);
 }
 export function browserResult() {
+  const redoActions = [...redoStack].reverse().map((entry) => structuredClone(entry.action));
+  const fullHistory = [...structuredClone(mockHistory), ...redoActions];
   return {
     doc: browserDocument(),
-    history: structuredClone(mockHistory),
+    history: fullHistory,
+    historyIndex: Math.max(0, mockHistory.length - 1),
     layerPixels: new Map(mockDoc.layers.map((layer) => [layer.id, browserPixels(layer.id)])),
   };
 }

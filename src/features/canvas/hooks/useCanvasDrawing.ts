@@ -5,6 +5,7 @@ import { StrokeStabilizer } from '@/features/canvas/utils/tablet';
 import { useEditorStore } from '@/stores/editorStore';
 import { useStrokeRenderer } from '@/features/canvas/hooks/useStrokeRenderer';
 import { useStrokeBaker } from '@/features/canvas/hooks/useStrokeBaker';
+import { clipSelection } from '@/utils/selection';
 
 interface UseCanvasDrawingProps {
   doc: DocumentInfo | null;
@@ -23,8 +24,6 @@ export const useCanvasDrawing = ({
   liveStrokeCanvasRef,
   layerCanvasesRef,
 }: UseCanvasDrawingProps) => {
-  // Mutable ref for stroke points — avoids O(n²) array copy on each pointer move
-  // and eliminates spurious re-renders during the drawing hot loop.
   const strokePointsRef = useRef<BrushPoint[]>([]);
   const isDrawingRef = useRef(false);
   const selection = useEditorStore((s) => s.selection);
@@ -36,6 +35,13 @@ export const useCanvasDrawing = ({
   } | null>(null);
   const stabilizerRef = useRef<StrokeStabilizer>(new StrokeStabilizer());
 
+  const applySelectionClip = useCallback(
+    (ctx: CanvasRenderingContext2D) => {
+      clipSelection(ctx, selection);
+    },
+    [selection]
+  );
+
   const { bakeStrokeToLayer } = useStrokeBaker({
     doc,
     activeTool,
@@ -44,21 +50,7 @@ export const useCanvasDrawing = ({
     layerCanvasesRef,
     strokePointsRef,
     strokeBoundingBoxRef,
-    applySelectionClip: (ctx) => {
-      if (selection && selection.active) {
-        ctx.beginPath();
-        if (selection.path && selection.path.length > 2) {
-          ctx.moveTo(selection.path[0].x, selection.path[0].y);
-          for (let i = 1; i < selection.path.length; i++) {
-            ctx.lineTo(selection.path[i].x, selection.path[i].y);
-          }
-          ctx.closePath();
-        } else if (selection.width > 0 && selection.height > 0) {
-          ctx.rect(selection.x, selection.y, selection.width, selection.height);
-        }
-        ctx.clip();
-      }
-    },
+    applySelectionClip,
   });
 
   const expandBoundingBox = useCallback((x: number, y: number, radius: number) => {
@@ -86,26 +78,7 @@ export const useCanvasDrawing = ({
     return brushSettings.color;
   }, [activeTool, brushSettings.color]);
 
-  const applySelectionClip = useCallback(
-    (ctx: CanvasRenderingContext2D) => {
-      if (selection && selection.active) {
-        ctx.beginPath();
-        if (selection.path && selection.path.length > 2) {
-          ctx.moveTo(selection.path[0].x, selection.path[0].y);
-          for (let i = 1; i < selection.path.length; i++) {
-            ctx.lineTo(selection.path[i].x, selection.path[i].y);
-          }
-          ctx.closePath();
-        } else if (selection.width > 0 && selection.height > 0) {
-          ctx.rect(selection.x, selection.y, selection.width, selection.height);
-        }
-        ctx.clip();
-      }
-    },
-    [selection]
-  );
-
-  const { drawStrokeSegment, drawInitialDot } = useStrokeRenderer({
+  const { drawStrokeSegment: rawDrawStrokeSegment, drawInitialDot } = useStrokeRenderer({
     doc,
     activeTool,
     brushSettings,
@@ -116,6 +89,14 @@ export const useCanvasDrawing = ({
     getToolColor,
   });
 
+  const drawStrokeSegment = useCallback(
+    (...args: Parameters<typeof rawDrawStrokeSegment>) => {
+      rawDrawStrokeSegment(...args);
+      invalidateCanvasPreview();
+    },
+    [rawDrawStrokeSegment]
+  );
+
   const processSmoothPoint = useCallback(
     (rawPoint: BrushPoint): BrushPoint => {
       const smoothing = brushSettings.smoothing ?? 0.15;
@@ -123,8 +104,6 @@ export const useCanvasDrawing = ({
     },
     [brushSettings.smoothing, zoom]
   );
-
-  // useStrokeBaker usage ended
 
   const startStroke = useCallback(
     (rawPoint: BrushPoint) => {
@@ -150,10 +129,7 @@ export const useCanvasDrawing = ({
     startStroke,
     endStroke,
     drawInitialDot,
-    drawStrokeSegment: (...args: Parameters<typeof drawStrokeSegment>) => {
-      drawStrokeSegment(...args);
-      invalidateCanvasPreview();
-    },
+    drawStrokeSegment,
     processSmoothPoint,
     bakeStrokeToLayer,
   };

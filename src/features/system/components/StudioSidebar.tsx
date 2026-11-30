@@ -4,6 +4,7 @@ import { HistoryPanel } from '@/features/document/components/HistoryPanel';
 import { LayerPanel } from '@/features/layers/components/LayerPanel';
 import { LayerActionsBar } from '@/features/layers/components/LayerActionsBar';
 import { AdjustmentsPanel } from '@/features/adjustments/components/AdjustmentsPanel';
+import { CanvasNavigator } from '@/features/canvas/components/CanvasNavigator';
 import {
   ChevronDown,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   History,
   Layers,
   Sliders,
+  Compass,
   PanelRightClose,
   PanelRightOpen,
   Maximize2,
@@ -20,333 +22,278 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useDocumentStore } from '@/stores/documentStore';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { motion, AnimatePresence } from 'framer-motion';
 
 export const StudioSidebar: React.FC = () => {
-  const { activePanel, setActivePanel, isSidebarCollapsed, setIsSidebarCollapsed, primaryColor } =
-    useEditorStore(
-      useShallow((s) => ({
-        activePanel: s.activePanel,
-        setActivePanel: s.setActivePanel,
-        isSidebarCollapsed: s.isSidebarCollapsed,
-        setIsSidebarCollapsed: s.setIsSidebarCollapsed,
-        primaryColor: s.primaryColor,
-      }))
-    );
-  const doc = useDocumentStore((s) => s.doc);
+  const {
+    activePanel,
+    setActivePanel,
+    activeAdjustmentTab,
+    setActiveAdjustmentTab,
+    isSidebarCollapsed,
+    setIsSidebarCollapsed,
+    primaryColor,
+  } = useEditorStore(
+    useShallow((s) => ({
+      activePanel: s.activePanel,
+      setActivePanel: s.setActivePanel,
+      activeAdjustmentTab: s.activeAdjustmentTab,
+      setActiveAdjustmentTab: s.setActiveAdjustmentTab,
+      isSidebarCollapsed: s.isSidebarCollapsed,
+      setIsSidebarCollapsed: s.setIsSidebarCollapsed,
+      primaryColor: s.primaryColor,
+    }))
+  );
+  const layerCount = useDocumentStore((s) => s.doc?.layers.length ?? 0);
 
+  const [expandNavigator, setExpandNavigator] = useState(false);
   const [expandColor, setExpandColor] = useState(true);
   const [expandAdjustments, setExpandAdjustments] = useState(false);
   const [expandHistory, setExpandHistory] = useState(false);
   const [expandLayers, setExpandLayers] = useState(true);
 
-  const layerCount = doc?.layers.length || 0;
+  // Derive open state when an adjustment tab is triggered via shortcut or native menu
+  const isAdjustmentsOpen = expandAdjustments || activeAdjustmentTab !== null;
+
+  const handleToggleAdjustments = () => {
+    if (isAdjustmentsOpen) {
+      setExpandAdjustments(false);
+      setActiveAdjustmentTab(null);
+    } else {
+      setExpandAdjustments(true);
+    }
+  };
 
   const handleToggleAll = (expand: boolean) => {
+    setExpandNavigator(expand);
     setExpandColor(expand);
     setExpandAdjustments(expand);
+    if (!expand) setActiveAdjustmentTab(null);
     setExpandHistory(expand);
     setExpandLayers(true);
   };
 
-  // 1. Collapsed Dock Rail (Procreate Squircle Rail)
   if (isSidebarCollapsed) {
     return (
-      <motion.aside
-        initial={{ width: 300, opacity: 0 }}
-        animate={{ width: 48, opacity: 1 }}
-        exit={{ width: 300, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-        className="bg-[#0d0d10] border-l border-white/10 flex flex-col items-center py-3 space-y-2 z-20 select-none shadow-xl"
-      >
-        <Tooltip content="Expand Panels" position="left">
+      <aside className="w-10 bg-ps-panel border-l border-ps-border flex flex-col items-center py-2 gap-1.5 z-20 select-none flex-shrink-0">
+        <Tooltip content="Expand Inspector" position="left">
           <button
             type="button"
             onClick={() => setIsSidebarCollapsed(false)}
-            className="w-8 h-8 flex items-center justify-center text-zinc-400 hover:text-white rounded-xl hover:bg-white/10 transition-colors active:scale-95"
+            className="w-7 h-7 flex items-center justify-center text-ps-muted hover:text-ps-text rounded-[5px] hover:bg-ps-hover transition-colors"
           >
-            <PanelRightOpen size={16} />
+            <PanelRightOpen size={14} />
           </button>
         </Tooltip>
 
-        <div className="w-6 h-[1px] bg-white/10 my-1" />
+        <div className="w-5 h-px bg-ps-border my-0.5" />
 
-        <Tooltip content="Color Palette" position="left">
-          <button
-            type="button"
-            onClick={() => {
-              setIsSidebarCollapsed(false);
-              setExpandColor(true);
-              setActivePanel('all');
-            }}
-            className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all active:scale-95 ${
-              expandColor && !isSidebarCollapsed
-                ? 'bg-blue-600 text-white shadow-[0_0_12px_rgba(37,99,235,0.4)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <Palette size={16} />
-          </button>
-        </Tooltip>
-
-        <Tooltip content="Adjustments & Filters" position="left">
-          <button
-            type="button"
-            onClick={() => {
-              setIsSidebarCollapsed(false);
-              setExpandAdjustments(true);
-              setActivePanel('all');
-            }}
-            className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all active:scale-95 ${
-              expandAdjustments && !isSidebarCollapsed
-                ? 'bg-blue-600 text-white shadow-[0_0_12px_rgba(37,99,235,0.4)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <Sliders size={16} />
-          </button>
-        </Tooltip>
-
-        <Tooltip content="History States" position="left">
-          <button
-            type="button"
-            onClick={() => {
-              setIsSidebarCollapsed(false);
-              setExpandHistory(true);
-              setActivePanel('all');
-            }}
-            className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all active:scale-95 ${
-              expandHistory && !isSidebarCollapsed
-                ? 'bg-blue-600 text-white shadow-[0_0_12px_rgba(37,99,235,0.4)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <History size={16} />
-          </button>
-        </Tooltip>
-
-        <div className="w-6 h-[1px] bg-white/10 my-1" />
-
-        <Tooltip content="Layers" position="left">
-          <button
-            type="button"
-            onClick={() => {
-              setIsSidebarCollapsed(false);
-              setExpandLayers(true);
-              setActivePanel('all');
-            }}
-            className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all active:scale-95 ${
-              expandLayers && !isSidebarCollapsed
-                ? 'bg-blue-600 text-white shadow-[0_0_12px_rgba(37,99,235,0.4)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <Layers size={16} />
-          </button>
-        </Tooltip>
-      </motion.aside>
+        {(
+          [
+            {
+              label: 'Navigator',
+              icon: <Compass size={14} />,
+              open: () => setExpandNavigator(true),
+            },
+            { label: 'Color', icon: <Palette size={14} />, open: () => setExpandColor(true) },
+            {
+              label: 'Adjustments',
+              icon: <Sliders size={14} />,
+              open: () => setExpandAdjustments(true),
+            },
+            { label: 'History', icon: <History size={14} />, open: () => setExpandHistory(true) },
+            { label: 'Layers', icon: <Layers size={14} />, open: () => setExpandLayers(true) },
+          ] as const
+        ).map((item) => (
+          <Tooltip key={item.label} content={item.label} position="left">
+            <button
+              type="button"
+              onClick={() => {
+                setIsSidebarCollapsed(false);
+                item.open();
+                setActivePanel('all');
+              }}
+              className="w-7 h-7 flex items-center justify-center rounded-[5px] text-ps-muted hover:text-ps-text hover:bg-ps-hover transition-colors"
+            >
+              {item.icon}
+            </button>
+          </Tooltip>
+        ))}
+      </aside>
     );
   }
 
-  // 2. Expanded Vertical Studio Sidebar
+  const sectionHeaderClass =
+    'h-7 px-2.5 bg-ps-header/80 hover:bg-ps-hover flex items-center justify-between text-[11px] font-medium text-ps-text transition-colors flex-shrink-0 w-full';
+
   return (
-    <motion.aside
-      initial={{ width: 48, opacity: 0 }}
-      animate={{ width: 296, opacity: 1 }}
-      exit={{ width: 48, opacity: 0 }}
-      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-      className="bg-[#0d0d10] border-l border-white/10 flex flex-col z-20 select-none relative h-full shadow-xl"
-    >
-      {/* Dock Top Bar (36px Procreate Style) */}
-      <div className="h-9 px-3 bg-[#0d0d10] border-b border-white/10 flex items-center justify-between text-xs text-zinc-300">
-        <span className="font-semibold text-zinc-200 text-[11px] uppercase tracking-wider">
-          Studio
+    <aside className="w-[272px] bg-ps-panel border-l border-ps-border flex flex-col z-20 select-none relative h-full flex-shrink-0">
+      {/* Inspector Header */}
+      <div className="h-8 px-2.5 bg-ps-header border-b border-ps-border flex items-center justify-between flex-shrink-0">
+        <span className="font-semibold text-ps-muted text-[10px] uppercase tracking-wider">
+          Inspector
         </span>
 
-        <div className="flex items-center space-x-1">
-          <Tooltip content="Collapse All" position="left">
+        <div className="flex items-center gap-0.5">
+          <Tooltip content="Collapse Sections" position="left">
             <button
               type="button"
               onClick={() => handleToggleAll(false)}
-              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              className="p-1 text-ps-muted hover:text-ps-text rounded hover:bg-ps-hover transition-colors"
             >
-              <Minimize2 size={13} />
+              <Minimize2 size={12} />
             </button>
           </Tooltip>
 
-          <Tooltip content="Expand All" position="left">
+          <Tooltip content="Expand All Sections" position="left">
             <button
               type="button"
               onClick={() => handleToggleAll(true)}
-              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              className="p-1 text-ps-muted hover:text-ps-text rounded hover:bg-ps-hover transition-colors"
             >
-              <Maximize2 size={13} />
+              <Maximize2 size={12} />
             </button>
           </Tooltip>
 
-          <div className="w-[1px] h-3 bg-white/10 mx-0.5" />
+          <div className="w-px h-3 bg-ps-border mx-0.5" />
 
-          <Tooltip content="Collapse Sidebar" position="left">
+          <Tooltip content="Collapse Inspector" position="left">
             <button
               type="button"
               onClick={() => setIsSidebarCollapsed(true)}
-              className="p-1 text-zinc-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors active:scale-95"
+              className="p-1 text-ps-muted hover:text-ps-text rounded hover:bg-ps-hover transition-colors"
             >
-              <PanelRightClose size={14} />
+              <PanelRightClose size={13} />
             </button>
           </Tooltip>
         </div>
       </div>
 
-      {/* Vertical Stacked Panels Container */}
-      <div className="flex-1 flex flex-col min-h-0 overflow-y-auto divide-y divide-white/[0.06] no-scrollbar">
-        {/* Panel 1: Color Palette */}
-        {(activePanel === 'all' || activePanel === 'color') && (
-          <div className="flex flex-col flex-shrink-0">
+      {/* Stacked Native Disclosure Panels */}
+      <div className="flex-1 flex flex-col min-h-0 overflow-y-auto divide-y divide-ps-border">
+        {/* 1. Navigator */}
+        {activePanel === 'all' && (
+          <section className="flex flex-col flex-shrink-0">
             <button
               type="button"
-              onClick={() => setExpandColor(!expandColor)}
-              className="h-8 px-3 bg-white/[0.02] hover:bg-white/[0.05] flex items-center justify-between text-[11px] font-medium text-zinc-200 transition-colors border-b border-white/[0.04] flex-shrink-0"
+              onClick={() => setExpandNavigator((v) => !v)}
+              className={sectionHeaderClass}
             >
-              <div className="flex items-center space-x-2">
-                {expandColor ? (
-                  <ChevronDown size={13} className="text-zinc-400" />
+              <div className="flex items-center gap-1.5">
+                {expandNavigator ? (
+                  <ChevronDown size={12} className="text-ps-muted" />
                 ) : (
-                  <ChevronRight size={13} className="text-zinc-400" />
+                  <ChevronRight size={12} className="text-ps-muted" />
                 )}
-                <Palette size={13} className="text-blue-400" />
-                <span className="font-semibold tracking-tight">Color</span>
+                <Compass size={12} className="text-ps-active" />
+                <span>Navigator</span>
               </div>
-              <div className="flex items-center space-x-1.5 font-mono text-[10px] text-zinc-400">
+            </button>
+            {expandNavigator && <CanvasNavigator />}
+          </section>
+        )}
+
+        {/* 2. Color */}
+        {(activePanel === 'all' || activePanel === 'color') && (
+          <section className="flex flex-col flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setExpandColor((v) => !v)}
+              className={sectionHeaderClass}
+            >
+              <div className="flex items-center gap-1.5">
+                {expandColor ? (
+                  <ChevronDown size={12} className="text-ps-muted" />
+                ) : (
+                  <ChevronRight size={12} className="text-ps-muted" />
+                )}
+                <Palette size={12} className="text-ps-active" />
+                <span>Color</span>
+              </div>
+              <div className="flex items-center gap-1.5 font-mono text-[10px] text-ps-muted">
                 <span
-                  className="w-3 h-3 rounded-full border border-white/30 inline-block shadow-sm"
+                  className="w-2.5 h-2.5 rounded-[2px] border border-ps-border inline-block"
                   style={{ backgroundColor: primaryColor }}
                 />
                 <span>{primaryColor.toUpperCase()}</span>
               </div>
             </button>
-            <AnimatePresence>
-              {expandColor && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="overflow-hidden bg-transparent"
-                >
-                  <div className="p-2.5">
-                    <ColorPicker />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+            {expandColor && (
+              <div className="p-2.5">
+                <ColorPicker />
+              </div>
+            )}
+          </section>
         )}
 
-        {/* Panel 2: Adjustments & Filters */}
+        {/* 3. Adjustments */}
         {(activePanel === 'all' || activePanel === 'adjustments') && (
-          <div className="flex flex-col flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => setExpandAdjustments(!expandAdjustments)}
-              className="h-8 px-3 bg-white/[0.02] hover:bg-white/[0.05] flex items-center justify-between text-[11px] font-medium text-zinc-200 transition-colors border-b border-white/[0.04]"
-            >
-              <div className="flex items-center space-x-2">
-                {expandAdjustments ? (
-                  <ChevronDown size={13} className="text-zinc-400" />
+          <section className="flex flex-col flex-shrink-0">
+            <button type="button" onClick={handleToggleAdjustments} className={sectionHeaderClass}>
+              <div className="flex items-center gap-1.5">
+                {isAdjustmentsOpen ? (
+                  <ChevronDown size={12} className="text-ps-muted" />
                 ) : (
-                  <ChevronRight size={13} className="text-zinc-400" />
+                  <ChevronRight size={12} className="text-ps-muted" />
                 )}
-                <Sliders size={13} className="text-blue-400" />
-                <span className="font-semibold tracking-tight">Adjustments</span>
+                <Sliders size={12} className="text-ps-active" />
+                <span>Adjustments</span>
               </div>
             </button>
-            <AnimatePresence>
-              {expandAdjustments && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="overflow-hidden bg-transparent"
-                >
-                  <AdjustmentsPanel />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+            {isAdjustmentsOpen && <AdjustmentsPanel />}
+          </section>
         )}
 
-        {/* Panel 3: History States */}
+        {/* 4. History */}
         {(activePanel === 'all' || activePanel === 'history') && (
-          <div className="flex flex-col flex-shrink-0">
+          <section className="flex flex-col flex-shrink-0">
             <button
               type="button"
-              onClick={() => setExpandHistory(!expandHistory)}
-              className="h-8 px-3 bg-white/[0.02] hover:bg-white/[0.05] flex items-center justify-between text-[11px] font-medium text-zinc-200 transition-colors border-b border-white/[0.04]"
+              onClick={() => setExpandHistory((v) => !v)}
+              className={sectionHeaderClass}
             >
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center gap-1.5">
                 {expandHistory ? (
-                  <ChevronDown size={13} className="text-zinc-400" />
+                  <ChevronDown size={12} className="text-ps-muted" />
                 ) : (
-                  <ChevronRight size={13} className="text-zinc-400" />
+                  <ChevronRight size={12} className="text-ps-muted" />
                 )}
-                <History size={13} className="text-blue-400" />
-                <span className="font-semibold tracking-tight">History</span>
+                <History size={12} className="text-ps-active" />
+                <span>History</span>
               </div>
             </button>
-            <AnimatePresence>
-              {expandHistory && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="overflow-hidden bg-transparent"
-                >
-                  <HistoryPanel />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+            {expandHistory && <HistoryPanel />}
+          </section>
         )}
 
-        {/* Panel 4: Layers (Procreate Layers Stack) */}
+        {/* 5. Layers */}
         {(activePanel === 'all' || activePanel === 'layers') && (
-          <div className="flex-1 flex flex-col min-h-[360px] overflow-hidden bg-transparent">
+          <section className="flex-1 flex flex-col min-h-[260px] overflow-hidden">
             <button
               type="button"
-              onClick={() => setExpandLayers(!expandLayers)}
-              className="h-8 px-3 bg-white/[0.02] hover:bg-white/[0.05] flex items-center justify-between text-[11px] font-medium text-zinc-200 transition-colors border-b border-white/[0.04] flex-shrink-0"
+              onClick={() => setExpandLayers((v) => !v)}
+              className={sectionHeaderClass}
             >
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center gap-1.5">
                 {expandLayers ? (
-                  <ChevronDown size={13} className="text-zinc-400" />
+                  <ChevronDown size={12} className="text-ps-muted" />
                 ) : (
-                  <ChevronRight size={13} className="text-zinc-400" />
+                  <ChevronRight size={12} className="text-ps-muted" />
                 )}
-                <Layers size={13} className="text-blue-400" />
-                <span className="font-semibold tracking-tight">Layers</span>
+                <Layers size={12} className="text-ps-active" />
+                <span>Layers</span>
               </div>
-              <span className="font-mono text-[10px] text-zinc-300 px-2 py-0.5 rounded-full bg-white/10 font-medium">
-                {layerCount} {layerCount === 1 ? 'layer' : 'layers'}
-              </span>
+              <span className="font-mono text-[10px] text-ps-muted">{layerCount}</span>
             </button>
-            <AnimatePresence>
-              {expandLayers && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: '100%', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  className="flex-1 overflow-hidden"
-                >
-                  <LayerPanel />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+            {expandLayers && (
+              <div className="flex-1 overflow-hidden">
+                <LayerPanel />
+              </div>
+            )}
+          </section>
         )}
       </div>
 
-      {/* Sticky Layer Actions Bar */}
       {(activePanel === 'all' || activePanel === 'layers') && <LayerActionsBar />}
-    </motion.aside>
+    </aside>
   );
 };

@@ -14,12 +14,12 @@ export const Tooltip: React.FC<TooltipProps> = ({
   shortcut,
   position = 'bottom',
   children,
-  delayMs = 200,
+  delayMs = 300,
 }) => {
   const [visible, setVisible] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLDivElement>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const calculatePosition = () => {
     if (!triggerRef.current) return;
@@ -29,20 +29,20 @@ export const Tooltip: React.FC<TooltipProps> = ({
 
     switch (position) {
       case 'top':
-        top = rect.top - 8;
+        top = rect.top - 6;
         left = rect.left + rect.width / 2;
         break;
       case 'bottom':
-        top = rect.bottom + 8;
+        top = rect.bottom + 6;
         left = rect.left + rect.width / 2;
         break;
       case 'left':
         top = rect.top + rect.height / 2;
-        left = rect.left - 8;
+        left = rect.left - 6;
         break;
       case 'right':
         top = rect.top + rect.height / 2;
-        left = rect.right + 8;
+        left = rect.right + 6;
         break;
     }
     setCoords({ top, left });
@@ -50,7 +50,6 @@ export const Tooltip: React.FC<TooltipProps> = ({
 
   const show = () => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    calculatePosition();
     timerRef.current = setTimeout(() => {
       calculatePosition();
       setVisible(true);
@@ -81,6 +80,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
       className="inline-flex items-center justify-center"
       onMouseEnter={show}
       onMouseLeave={hide}
+      onMouseDown={hide}
       onFocus={show}
       onBlur={hide}
     >
@@ -95,13 +95,13 @@ export const Tooltip: React.FC<TooltipProps> = ({
           <div
             role="tooltip"
             style={{ top: `${coords.top}px`, left: `${coords.left}px` }}
-            className={`fixed z-[9999] pointer-events-none whitespace-nowrap bg-zinc-950/95 border border-zinc-700/80 text-white text-[11px] font-medium px-2 py-1 rounded shadow-2xl backdrop-blur-md flex items-center space-x-1.5 animate-in fade-in zoom-in-95 duration-100 ${translateClasses}`}
+            className={`fixed z-[9999] pointer-events-none whitespace-nowrap bg-ps-surface border border-ps-border text-ps-text text-[11px] font-medium px-2 py-1 rounded-[5px] shadow-popover flex items-center gap-1.5 ${translateClasses}`}
           >
             <span>{content}</span>
             {shortcut && (
-              <span className="px-1 py-0.2 bg-zinc-800 text-zinc-300 font-mono text-[10px] rounded border border-zinc-700">
+              <kbd className="px-1 py-0.5 bg-ps-panel text-ps-muted font-mono text-[10px] leading-none rounded border border-ps-border">
                 {shortcut}
-              </span>
+              </kbd>
             )}
           </div>,
           document.body

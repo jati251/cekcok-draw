@@ -2,9 +2,10 @@ import { persistCanvas } from '@/features/canvas/utils/persistCanvas';
 import { clipSelection } from '@/utils/selection';
 import { useState, useRef, useCallback } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useDocumentStore } from '@/stores/documentStore';
 import { DocumentInfo } from '@/types';
-import { hexToRgba } from '@/utils/color';
+import { hexToRgba, rgbaToHex } from '@/utils/color';
 import { floodFill } from '@/features/tools/utils/floodFill';
 import { toast } from '@/stores/toastStore';
 import * as bridge from '@/services/tauriBridge';
@@ -21,6 +22,7 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
     activeTool,
     brushSettings,
     shapeSettings,
+    gradientType,
     primaryColor,
     secondaryColor,
     setPrimaryColor,
@@ -29,7 +31,22 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
     setActiveTextNode,
     bucketTolerance,
     bucketContiguous,
-  } = useEditorStore();
+  } = useEditorStore(
+    useShallow((s) => ({
+      activeTool: s.activeTool,
+      brushSettings: s.brushSettings,
+      shapeSettings: s.shapeSettings,
+      gradientType: s.gradientType,
+      primaryColor: s.primaryColor,
+      secondaryColor: s.secondaryColor,
+      setPrimaryColor: s.setPrimaryColor,
+      selection: s.selection,
+      setSelection: s.setSelection,
+      setActiveTextNode: s.setActiveTextNode,
+      bucketTolerance: s.bucketTolerance,
+      bucketContiguous: s.bucketContiguous,
+    }))
+  );
 
   const bumpCanvasRevision = useDocumentStore((s) => s.bumpCanvasRevision);
 
@@ -42,25 +59,41 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
   const shapeStartRef = useRef<{ x: number; y: number } | null>(null);
   const moveStartRef = useRef<{ x: number; y: number } | null>(null);
   const moveBufferRef = useRef<HTMLCanvasElement | null>(null);
+  const originalBaseBufferRef = useRef<HTMLCanvasElement | null>(null);
 
+  // Composited Eyedropper: samples the visible pixel stack bottom-to-top using a 1x1 canvas
   const sampleColorAt = useCallback(
     (pos: { x: number; y: number }) => {
-      if (!doc || !doc.active_layer_id) return;
-      const canvas = layerCanvasesRef.current?.get(doc.active_layer_id);
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
+      if (!doc) return;
       const px = Math.floor(pos.x);
       const py = Math.floor(pos.y);
-      if (px < 0 || px >= canvas.width || py < 0 || py >= canvas.height) return;
+      if (px < 0 || px >= doc.width || py < 0 || py >= doc.height) return;
 
       try {
-        const pixel = ctx.getImageData(px, py, 1, 1).data;
-        const hex = `#${((1 << 24) + (pixel[0] << 16) + (pixel[1] << 8) + pixel[2]).toString(16).slice(1)}`;
-        setPrimaryColor(hex);
+        const sampleCanvas = document.createElement('canvas');
+        sampleCanvas.width = 1;
+        sampleCanvas.height = 1;
+        const sCtx = sampleCanvas.getContext('2d');
+        if (!sCtx) return;
+
+        let sampledAny = false;
+        for (const layer of doc.layers) {
+          if (!layer.visible || layer.opacity <= 0) continue;
+          const layerCanvas = layerCanvasesRef.current?.get(layer.id);
+          if (!layerCanvas) continue;
+          sCtx.save();
+          sCtx.globalAlpha = layer.opacity;
+          sCtx.drawImage(layerCanvas, px, py, 1, 1, 0, 0, 1, 1);
+          sCtx.restore();
+          sampledAny = true;
+        }
+
+        if (!sampledAny) return;
+        const pixel = sCtx.getImageData(0, 0, 1, 1).data;
+        if (pixel[3] === 0) return;
+        setPrimaryColor(rgbaToHex(pixel[0], pixel[1], pixel[2]));
       } catch {
-        // ignore
+        // ignore transient readback errors
       }
     },
     [doc, layerCanvasesRef, setPrimaryColor]
@@ -79,10 +112,6 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
       if (!ctx) return;
 
       const fillColor = hexToRgba(primaryColor, Math.round(brushSettings.opacity * 255));
-      const tolerance = bucketTolerance ?? 32;
-      const contiguous = bucketContiguous ?? true;
-
-      // Synchronous DOM canvas flood fill for instant 60fps visual response
       const filled = floodFill(
         ctx,
         doc.width,
@@ -90,9 +119,9 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
         pos.x,
         pos.y,
         fillColor,
-        tolerance,
+        bucketTolerance ?? 32,
         selection,
-        contiguous
+        bucketContiguous ?? true
       );
 
       if (!filled) return;
@@ -116,13 +145,16 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
     (start: { x: number; y: number }, end: { x: number; y: number }) => {
       if (!doc || !doc.active_layer_id) return;
       const canvas = layerCanvasesRef.current?.get(doc.active_layer_id);
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return;
 
       ctx.save();
       clipSelection(ctx, selection);
-      const grad = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
+      const radius = Math.max(1, Math.hypot(end.x - start.x, end.y - start.y));
+      const grad =
+        gradientType === 'radial'
+          ? ctx.createRadialGradient(start.x, start.y, 0, start.x, start.y, radius)
+          : ctx.createLinearGradient(start.x, start.y, end.x, end.y);
       grad.addColorStop(0, primaryColor);
       grad.addColorStop(1, secondaryColor);
       ctx.fillStyle = grad;
@@ -130,20 +162,20 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
       ctx.fillRect(0, 0, doc.width, doc.height);
       ctx.restore();
       bumpCanvasRevision();
-      void persistCanvas(canvas, doc, doc.active_layer_id, 'Gradient Tool');
+      const label = gradientType === 'radial' ? 'Radial Gradient' : 'Linear Gradient';
+      void persistCanvas(canvas, doc, doc.active_layer_id, label);
     },
     [
       brushSettings.opacity,
       bumpCanvasRevision,
       doc,
+      gradientType,
       layerCanvasesRef,
       primaryColor,
       secondaryColor,
       selection,
     ]
   );
-
-  const originalBaseBufferRef = useRef<HTMLCanvasElement | null>(null);
 
   const startMove = useCallback(
     (pos: { x: number; y: number }) => {
@@ -155,8 +187,9 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
       setMoveDrag({ start: pos, current: pos });
 
       if (!moveBufferRef.current) moveBufferRef.current = document.createElement('canvas');
-      if (!originalBaseBufferRef.current)
+      if (!originalBaseBufferRef.current) {
         originalBaseBufferRef.current = document.createElement('canvas');
+      }
       const buf = moveBufferRef.current;
       const baseBuf = originalBaseBufferRef.current;
       buf.width = canvas.width;
@@ -181,7 +214,6 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
           bCtx.drawImage(canvas, 0, 0);
           bCtx.restore();
 
-          // Clear selected area from DOM canvas
           ctx.save();
           clipSelection(ctx, selection);
           ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -191,7 +223,6 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
           ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
 
-        // Save base buffer to avoid smearing during drag
         baseCtx.clearRect(0, 0, baseBuf.width, baseBuf.height);
         baseCtx.drawImage(canvas, 0, 0);
       }
@@ -207,8 +238,9 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
         !moveStartRef.current ||
         !moveBufferRef.current ||
         !originalBaseBufferRef.current
-      )
+      ) {
         return;
+      }
       const canvas = layerCanvasesRef.current?.get(doc.active_layer_id);
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
@@ -223,7 +255,6 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
       ctx.drawImage(originalBaseBufferRef.current, 0, 0);
       ctx.drawImage(moveBufferRef.current, dx, dy);
 
-      // Visually move the marching ants
       if (selection && selection.active) {
         const marchingAnts = document.getElementById('react-marching-ants');
         if (marchingAnts) {
@@ -252,12 +283,10 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
     bumpCanvasRevision();
 
     if (selection?.active) {
-      const [origX, origY, origW, origH] = [
-        Math.round(selection.x),
-        Math.round(selection.y),
-        Math.round(selection.width),
-        Math.round(selection.height),
-      ];
+      const origX = Math.round(selection.x);
+      const origY = Math.round(selection.y);
+      const origW = Math.round(selection.width);
+      const origH = Math.round(selection.height);
       const dirtyMinX = Math.max(0, Math.min(origX, origX + dx));
       const dirtyMinY = Math.max(0, Math.min(origY, origY + dy));
       const dirtyMaxX = Math.min(doc.width, Math.max(origX + origW, origX + dx + origW));
@@ -291,7 +320,6 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
           });
       }
     } else {
-      // Native Rust tile translation: zero pixel transfer overhead!
       void bridge
         .moveLayerContent(doc.active_layer_id, dx, dy)
         .then(() => useDocumentStore.getState().refreshHistory())
@@ -309,42 +337,22 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
     }
   }, [bumpCanvasRevision, doc, moveDrag, selection, layerCanvasesRef]);
 
-  const clearSelectionContent = useCallback(() => {
-    if (!doc || !doc.active_layer_id || !selection || !selection.active) return;
-    const canvas = layerCanvasesRef.current?.get(doc.active_layer_id);
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    ctx.save();
-    clipSelection(ctx, selection);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.restore();
-
-    bumpCanvasRevision();
-    void persistCanvas(canvas, doc, doc.active_layer_id, 'Clear Selection');
-  }, [bumpCanvasRevision, doc, layerCanvasesRef, selection]);
-
   const bakeShapeToCanvas = useCallback(
     async (start: { x: number; y: number }, end: { x: number; y: number }) => {
       if (!doc || !doc.active_layer_id) return;
 
       let targetLayerId = doc.active_layer_id;
-
-      // If the current layer is the Background or not empty (has an ID that's been used), create a new layer
-      // We'll just always create a new layer for shapes unless the user explicitly is on an empty layer,
-      // but to mimic Photoshop, let's always spawn a new layer for a shape.
-      const shapeLayerName = `${shapeSettings.type.charAt(0).toUpperCase() + shapeSettings.type.slice(1)} 1`;
+      const prefix = shapeSettings.type.charAt(0).toUpperCase() + shapeSettings.type.slice(1);
+      const existingCount = doc.layers.filter((l) => l.name.startsWith(prefix)).length;
+      const shapeLayerName = `${prefix} ${existingCount + 1}`;
       try {
-        await useDocumentStore.getState().addNewLayer(shapeLayerName);
+        await useDocumentStore.getState().addNewLayer(shapeLayerName, 'shape');
         const currentDoc = useDocumentStore.getState().doc;
         if (currentDoc?.active_layer_id) targetLayerId = currentDoc.active_layer_id;
       } catch {
         // Fallback to current layer if add fails
       }
 
-      // We do not draw it to the DOM immediately because the new layer canvas hasn't mounted yet.
-      // We let the Rust engine rasterize it, and it will be fetched on the next render.
       const strokeRgba = hexToRgba(secondaryColor, 255);
       const fillRgba = hexToRgba(primaryColor, 255);
 
@@ -366,6 +374,9 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
         .then(() => {
           useDocumentStore.getState().refreshHistory();
           useDocumentStore.getState().syncLayersFromRust();
+        })
+        .catch((err) => {
+          toast.error('Could not draw shape', String(err));
         });
     },
     [doc, primaryColor, secondaryColor, shapeSettings]
@@ -386,7 +397,6 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
     startMove,
     updateMove,
     endMove,
-    clearSelectionContent,
     bakeShapeToCanvas,
     activeTool,
     shapeSettings,

@@ -1,8 +1,9 @@
 import { confirmReplaceDocument } from '../utils/unsavedChanges';
-import React, { useState } from 'react';
+import React, { useState, useId } from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
 import { DOCUMENT_PRESETS } from '@/config/presets';
-import { useModalDismiss } from '@/hooks';
+import { NativeDialog } from '@/components/ui/NativeDialog';
+import { clamp } from '@/utils/math';
 import { X, FilePlus, Monitor, Smartphone, Printer, Image } from 'lucide-react';
 
 interface Props {
@@ -10,19 +11,17 @@ interface Props {
   onClose: () => void;
 }
 
+const CATEGORIES = ['All', 'Web', 'Art', 'Mobile', 'Print'] as const;
+
 export const NewDocumentModal: React.FC<Props> = ({ isOpen, onClose }) => {
-  const { initDocument } = useDocumentStore();
+  const initDocument = useDocumentStore((s) => s.initDocument);
+  const titleId = useId();
   const [title, setTitle] = useState('Untitled-1');
   const [width, setWidth] = useState(1920);
   const [height, setHeight] = useState(1080);
   const [dpi, setDpi] = useState(72);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
-  const { handleBackdropClick, handleMouseDown } = useModalDismiss({ isOpen, onClose });
-
-  if (!isOpen) return null;
-
-  const categories = ['All', 'Web', 'Art', 'Mobile', 'Print'];
   const filteredPresets =
     selectedCategory === 'All'
       ? DOCUMENT_PRESETS
@@ -31,60 +30,60 @@ export const NewDocumentModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const getPresetIcon = (iconName: string) => {
     switch (iconName) {
       case 'Smartphone':
-        return <Smartphone size={16} />;
+        return <Smartphone size={14} />;
       case 'Printer':
-        return <Printer size={16} />;
+        return <Printer size={14} />;
       case 'Image':
-        return <Image size={16} />;
+        return <Image size={14} />;
       default:
-        return <Monitor size={16} />;
+        return <Monitor size={14} />;
     }
   };
 
   const handleCreate = async () => {
+    const safeW = clamp(Math.round(width || 1920), 16, 16384);
+    const safeH = clamp(Math.round(height || 1080), 16, 16384);
+    const safeDpi = clamp(Math.round(dpi || 72), 1, 1200);
     if (!(await confirmReplaceDocument())) return;
-    await initDocument(title, width, height, true, dpi);
+    await initDocument(title.trim() || 'Untitled-1', safeW, safeH, true, safeDpi);
     if (!useDocumentStore.getState().error) onClose();
   };
 
   return (
-    <div
-      onMouseDown={handleMouseDown}
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md select-none animate-in fade-in duration-150"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="w-[740px] bg-ps-panel/95 backdrop-blur-xl border border-ps-border rounded-xl shadow-studio overflow-hidden flex flex-col"
-      >
-        {/* Modal Header */}
-        <div className="h-11 px-5 bg-ps-header/90 border-b border-ps-border flex items-center justify-between">
-          <div className="flex items-center space-x-2 text-xs font-semibold text-zinc-100">
-            <FilePlus size={15} className="text-blue-400" />
-            <span>Create New Canvas</span>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-zinc-400 hover:text-white p-1 rounded-md hover:bg-ps-hover transition-colors"
+    <NativeDialog isOpen={isOpen} onClose={onClose} labelledBy={titleId}>
+      <div className="w-[700px] max-w-[94vw] bg-ps-panel border border-ps-border rounded-lg shadow-studio overflow-hidden flex flex-col text-ps-text">
+        {/* Header */}
+        <div className="h-10 px-4 bg-ps-header border-b border-ps-border flex items-center justify-between">
+          <h1
+            id={titleId}
+            className="flex items-center gap-2 text-[12px] font-semibold text-ps-text"
           >
-            <X size={15} />
+            <FilePlus size={14} className="text-ps-active" />
+            <span>New Document</span>
+          </h1>
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={onClose}
+            className="text-ps-muted hover:text-ps-text p-1 rounded hover:bg-ps-hover transition-colors"
+          >
+            <X size={14} />
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="flex flex-1 h-[420px]">
-          {/* Presets List */}
-          <div className="w-3/5 p-4 border-r border-ps-border/70 flex flex-col">
-            <div className="flex space-x-1.5 mb-3 border-b border-ps-border/60 pb-2.5">
-              {categories.map((cat) => (
+        {/* Body */}
+        <div className="flex flex-1 h-[400px]">
+          <div className="w-3/5 p-3.5 border-r border-ps-border flex flex-col">
+            <div className="flex gap-1 mb-2.5 pb-2 border-b border-ps-border">
+              {CATEGORIES.map((cat) => (
                 <button
                   key={cat}
+                  type="button"
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1 text-xs rounded-md font-medium transition-all ${
+                  className={`px-2.5 py-1 text-[11px] rounded-[5px] font-medium transition-colors ${
                     selectedCategory === cat
-                      ? 'bg-blue-600/90 text-white shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-200 hover:bg-ps-surface'
+                      ? 'bg-ps-active text-white'
+                      : 'text-ps-muted hover:text-ps-text hover:bg-ps-hover'
                   }`}
                 >
                   {cat}
@@ -92,130 +91,133 @@ export const NewDocumentModal: React.FC<Props> = ({ isOpen, onClose }) => {
               ))}
             </div>
 
-            <div className="flex-1 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
-              {filteredPresets.map((preset) => (
-                <button
-                  key={preset.name}
-                  onClick={() => {
-                    setWidth(preset.width);
-                    setHeight(preset.height);
-                    if (preset.dpi) setDpi(preset.dpi);
-                  }}
-                  className={`w-full p-2.5 rounded-lg border text-left flex items-center justify-between transition-all ${
-                    width === preset.width &&
-                    height === preset.height &&
-                    (!preset.dpi || dpi === preset.dpi)
-                      ? 'border-blue-500/70 bg-blue-500/10'
-                      : 'border-ps-border/40 hover:border-ps-border/80 hover:bg-ps-surface/60'
-                  }`}
-                >
-                  <div className="flex items-center space-x-3">
-                    <div className="text-zinc-400 p-1.5 bg-ps-surface rounded-md">
-                      {getPresetIcon(preset.iconName)}
-                    </div>
-                    <div>
-                      <div className="text-xs font-semibold text-zinc-100">{preset.name}</div>
-                      <div className="text-[11px] text-zinc-400">
-                        {preset.width} × {preset.height} px{' '}
-                        {preset.dpi ? `@ ${preset.dpi} DPI` : ''}
+            <div className="flex-1 overflow-y-auto pr-1 space-y-1">
+              {filteredPresets.map((preset) => {
+                const isSelected =
+                  width === preset.width &&
+                  height === preset.height &&
+                  (!preset.dpi || dpi === preset.dpi);
+                return (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => {
+                      setWidth(preset.width);
+                      setHeight(preset.height);
+                      if (preset.dpi) setDpi(preset.dpi);
+                    }}
+                    className={`w-full p-2 rounded-[5px] border text-left flex items-center justify-between transition-colors ${
+                      isSelected
+                        ? 'border-ps-active bg-ps-active/10'
+                        : 'border-ps-border bg-ps-surface hover:bg-ps-hover'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-ps-muted">{getPresetIcon(preset.iconName)}</span>
+                      <div>
+                        <div className="text-[12px] font-medium text-ps-text">{preset.name}</div>
+                        <div className="text-[10px] font-mono text-ps-muted">
+                          {preset.width} × {preset.height} px · {preset.dpi ?? 72} DPI
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <span className="text-[10px] uppercase font-semibold tracking-wider text-zinc-400 px-2 py-0.5 bg-ps-surface/80 rounded border border-ps-border/40">
-                    {preset.category}
-                  </span>
-                </button>
-              ))}
+                    <span className="text-[9px] uppercase font-mono text-ps-muted px-1.5 py-0.5 bg-ps-panel rounded border border-ps-border">
+                      {preset.category}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Preset Customization Sidebar */}
-          <div className="w-2/5 p-5 bg-ps-surface/40 flex flex-col justify-between">
-            <div className="space-y-4">
+          <div className="w-2/5 p-4 bg-ps-bg/40 flex flex-col justify-between">
+            <div className="space-y-3.5">
               <div>
-                <label className="block text-[11px] font-semibold text-zinc-300 uppercase tracking-wider mb-1.5">
-                  Document Name
+                <label className="block text-[10px] font-semibold text-ps-muted uppercase tracking-wider mb-1">
+                  Name
                 </label>
                 <input
                   type="text"
+                  autoFocus
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full bg-ps-surface border border-ps-border rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-blue-500 transition-colors"
+                  className="w-full bg-ps-surface border border-ps-border rounded-[5px] px-2.5 py-1.5 text-[12px] text-ps-text focus:outline-none focus:border-ps-active"
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Width (px)
+                  <label className="block text-[10px] font-semibold text-ps-muted uppercase tracking-wider mb-1">
+                    Width
                   </label>
                   <input
                     type="number"
+                    min={16}
+                    max={16384}
                     value={width}
                     onChange={(e) => setWidth(Number(e.target.value))}
-                    className="w-full bg-ps-surface border border-ps-border rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-blue-500 transition-colors"
+                    className="w-full bg-ps-surface border border-ps-border rounded-[5px] px-2 py-1.5 text-[12px] font-mono text-ps-text focus:outline-none focus:border-ps-active"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-zinc-300 uppercase tracking-wider mb-1.5">
-                    Height (px)
+                  <label className="block text-[10px] font-semibold text-ps-muted uppercase tracking-wider mb-1">
+                    Height
                   </label>
                   <input
                     type="number"
+                    min={16}
+                    max={16384}
                     value={height}
                     onChange={(e) => setHeight(Number(e.target.value))}
-                    className="w-full bg-ps-surface border border-ps-border rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-blue-500 transition-colors"
+                    className="w-full bg-ps-surface border border-ps-border rounded-[5px] px-2 py-1.5 text-[12px] font-mono text-ps-text focus:outline-none focus:border-ps-active"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-zinc-300 uppercase tracking-wider mb-1.5">
+                  <label className="block text-[10px] font-semibold text-ps-muted uppercase tracking-wider mb-1">
                     DPI
                   </label>
                   <input
                     type="number"
-                    min="1"
-                    max="1200"
+                    min={1}
+                    max={1200}
                     value={dpi}
                     onChange={(e) => setDpi(Math.max(1, Number(e.target.value)))}
-                    className="w-full bg-ps-surface border border-ps-border rounded-lg px-3 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-blue-500 transition-colors"
+                    className="w-full bg-ps-surface border border-ps-border rounded-[5px] px-2 py-1.5 text-[12px] font-mono text-ps-text focus:outline-none focus:border-ps-active"
                   />
                 </div>
               </div>
 
-              <div className="p-3 bg-ps-surface/70 border border-ps-border/50 rounded-lg space-y-1.5 text-[11px] text-zinc-400">
+              <div className="p-2.5 bg-ps-surface border border-ps-border rounded-[5px] space-y-1 text-[11px] text-ps-muted">
                 <div className="flex justify-between">
-                  <span>Color Mode:</span>
-                  <span className="text-zinc-200 font-medium">RGB 8-Bit (Hardware SRGB)</span>
+                  <span>Color Mode</span>
+                  <span className="text-ps-text font-medium">sRGB 8-bit</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Print Size:</span>
-                  <span className="text-zinc-200 font-medium font-mono">
-                    {(width / Math.max(1, dpi)).toFixed(2)}″ ×{' '}
-                    {(height / Math.max(1, dpi)).toFixed(2)}″
+                  <span>Print Size</span>
+                  <span className="text-ps-text font-mono">
+                    {(Math.max(16, width) / Math.max(1, dpi)).toFixed(2)}″ ×{' '}
+                    {(Math.max(16, height) / Math.max(1, dpi)).toFixed(2)}″
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Resolution:</span>
-                  <span className="text-zinc-200 font-medium">{dpi} PPI / DPI</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Background:</span>
-                  <span className="text-zinc-200 font-medium">Solid White</span>
+                  <span>Background</span>
+                  <span className="text-ps-text font-medium">White</span>
                 </div>
               </div>
             </div>
 
-            {/* Actions */}
-            <div className="flex space-x-2 pt-4 border-t border-ps-border/50">
+            <div className="flex gap-2 pt-3 border-t border-ps-border">
               <button
+                type="button"
                 onClick={onClose}
-                className="flex-1 px-4 py-2 border border-ps-border rounded-lg text-xs font-semibold text-zinc-300 hover:bg-ps-hover hover:text-zinc-100 transition-colors"
+                className="flex-1 h-8 border border-ps-border bg-ps-surface hover:bg-ps-hover rounded-[5px] text-[12px] font-medium text-ps-text transition-colors"
               >
                 Cancel
               </button>
               <button
-                onClick={handleCreate}
-                className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold shadow-md shadow-blue-600/20 transition-colors"
+                type="button"
+                onClick={() => void handleCreate()}
+                className="flex-1 h-8 bg-ps-active hover:bg-ps-active-hover text-white rounded-[5px] text-[12px] font-medium transition-colors"
               >
                 Create
               </button>
@@ -223,6 +225,6 @@ export const NewDocumentModal: React.FC<Props> = ({ isOpen, onClose }) => {
           </div>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   );
 };

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '@/stores/editorStore';
 import { LayerMetadata } from '@/types';
 import { useModalDismiss } from '@/hooks';
@@ -13,9 +14,13 @@ interface Props {
   onStartRename: () => void;
 }
 
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPod|iPad/.test(navigator.userAgent);
+const MOD = isMac ? '⌘' : 'Ctrl+';
+
 export const LayerContextMenu: React.FC<Props> = ({ x, y, layer, onClose, onStartRename }) => {
   const {
     doc,
+    selectLayer,
     rasterizeLayer,
     deleteLayer,
     toggleLayerLock,
@@ -26,7 +31,22 @@ export const LayerContextMenu: React.FC<Props> = ({ x, y, layer, onClose, onStar
     deleteSelectedLayers,
     mergeSelectedLayers,
     duplicateLayer,
-  } = useDocumentStore();
+  } = useDocumentStore(
+    useShallow((s) => ({
+      doc: s.doc,
+      selectLayer: s.selectLayer,
+      rasterizeLayer: s.rasterizeLayer,
+      deleteLayer: s.deleteLayer,
+      toggleLayerLock: s.toggleLayerLock,
+      toggleLayerVisibility: s.toggleLayerVisibility,
+      mergeDown: s.mergeDown,
+      clearLayer: s.clearLayer,
+      selectedLayerIds: s.selectedLayerIds,
+      deleteSelectedLayers: s.deleteSelectedLayers,
+      mergeSelectedLayers: s.mergeSelectedLayers,
+      duplicateLayer: s.duplicateLayer,
+    }))
+  );
 
   const menuRef = React.useRef<HTMLDivElement>(null);
   const [pos, setPos] = React.useState<{ left: number; top: number }>({
@@ -37,26 +57,17 @@ export const LayerContextMenu: React.FC<Props> = ({ x, y, layer, onClose, onStar
   React.useLayoutEffect(() => {
     if (!menuRef.current) return;
     const rect = menuRef.current.getBoundingClientRect();
-    const padding = 12;
-
+    const padding = 10;
     let targetLeft = x;
     let targetTop = y;
 
-    // Flip horizontally if extending beyond right edge
-    if (targetLeft + rect.width > window.innerWidth - padding) {
-      targetLeft = x - rect.width;
-    }
+    if (targetLeft + rect.width > window.innerWidth - padding) targetLeft = x - rect.width;
+    if (targetTop + rect.height > window.innerHeight - padding) targetTop = y - rect.height;
 
-    // Flip vertically if extending beyond bottom edge
-    if (targetTop + rect.height > window.innerHeight - padding) {
-      targetTop = y - rect.height;
-    }
-
-    // Clamp within viewport
-    targetLeft = Math.max(padding, Math.min(window.innerWidth - rect.width - padding, targetLeft));
-    targetTop = Math.max(padding, Math.min(window.innerHeight - rect.height - padding, targetTop));
-
-    setPos({ left: targetLeft, top: targetTop });
+    setPos({
+      left: Math.max(padding, Math.min(window.innerWidth - rect.width - padding, targetLeft)),
+      top: Math.max(padding, Math.min(window.innerHeight - rect.height - padding, targetTop)),
+    });
   }, [x, y]);
 
   useModalDismiss({ onClose });
@@ -65,6 +76,18 @@ export const LayerContextMenu: React.FC<Props> = ({ x, y, layer, onClose, onStar
   const isOnlyLayer = (doc?.layers.length ?? 0) <= 1;
   const isBottomLayer = doc?.layers[0]?.id === layer.id;
   const isTextLayer = layer.layer_type === 'text' || layer.name.startsWith('Text');
+
+  const runOnThisLayer = async (fn: () => void | Promise<void>) => {
+    if (doc?.active_layer_id !== layer.id) {
+      await selectLayer(layer.id);
+    }
+    await fn();
+    onClose();
+  };
+
+  const itemClass =
+    'w-full text-left px-2 py-1 rounded-[4px] hover:bg-ps-active hover:text-white flex justify-between items-center text-[12px] text-ps-text disabled:opacity-40 disabled:cursor-not-allowed transition-colors group';
+  const kbdClass = 'text-ps-dim group-hover:text-white/80 text-[10px] font-mono';
 
   return (
     <>
@@ -78,21 +101,19 @@ export const LayerContextMenu: React.FC<Props> = ({ x, y, layer, onClose, onStar
       />
       <div
         ref={menuRef}
-        style={{
-          left: `${pos.left}px`,
-          top: `${pos.top}px`,
-        }}
+        style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
         onContextMenu={(e) => e.preventDefault()}
-        className="fixed z-50 w-52 max-h-[calc(100vh-24px)] overflow-y-auto bg-ps-surface border border-ps-border rounded-lg shadow-2xl p-1.5 text-xs select-none text-zinc-200"
+        className="fixed z-50 w-52 max-h-[calc(100vh-24px)] overflow-y-auto bg-ps-surface border border-ps-border rounded-lg shadow-popover p-1.5 text-xs select-none text-ps-text"
       >
-        <div className="px-2 py-1 text-[10px] font-bold text-zinc-400 uppercase tracking-wider border-b border-ps-border/70 truncate">
+        <div className="px-2 py-1 text-[10px] font-semibold text-ps-muted uppercase tracking-wider border-b border-ps-border truncate mb-1">
           {hasMultipleSelected ? `${selectedLayerIds.length} Layers Selected` : layer.name}
         </div>
 
-        <div className="py-1 space-y-0.5">
+        <div className="space-y-0.5">
           {!hasMultipleSelected && isTextLayer && (
             <>
               <button
+                type="button"
                 onClick={() => {
                   const textData = useEditorStore.getState().textLayersData[layer.id];
                   useEditorStore.getState().setActiveTool('text');
@@ -120,237 +141,211 @@ export const LayerContextMenu: React.FC<Props> = ({ x, y, layer, onClose, onStar
                   }
                   onClose();
                 }}
-                className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center text-blue-300 font-medium"
+                className={itemClass}
               >
                 <span>Edit Text...</span>
-                <span className="text-zinc-500 text-[10px] font-mono">T</span>
+                <kbd className={kbdClass}>T</kbd>
               </button>
 
               <button
+                type="button"
                 onClick={() => {
-                  rasterizeLayer(layer.id);
+                  void rasterizeLayer(layer.id);
                   useEditorStore.getState().removeTextLayerData(layer.id);
                   onClose();
                 }}
-                className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center text-purple-300"
+                className={itemClass}
               >
                 <span>Rasterize Type</span>
-                <span className="text-[9px] font-mono text-purple-400 bg-purple-500/20 px-1 py-0.2 rounded border border-purple-500/30">
-                  Raster
-                </span>
               </button>
 
-              <div className="border-t border-ps-border/70 my-1" />
+              <div className="border-t border-ps-border my-1" />
             </>
           )}
 
           {!hasMultipleSelected && (
-            <button
-              onClick={() => {
-                initiateFreeTransform(layer.id);
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center text-blue-400"
-            >
-              <span>Free Transform Layer</span>
-              <span className="text-zinc-500 text-[10px] font-mono">⌘T</span>
-            </button>
-          )}
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  initiateFreeTransform(layer.id);
+                  onClose();
+                }}
+                className={itemClass}
+              >
+                <span>Free Transform</span>
+                <kbd className={kbdClass}>{MOD}T</kbd>
+              </button>
 
-          {!hasMultipleSelected && (
-            <button
-              onClick={() => {
-                duplicateLayer(layer.id);
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center"
-            >
-              <span>Duplicate Layer</span>
-              <span className="text-zinc-500 text-[10px] font-mono">⌘J</span>
-            </button>
-          )}
+              <button
+                type="button"
+                onClick={() => {
+                  void duplicateLayer(layer.id);
+                  onClose();
+                }}
+                className={itemClass}
+              >
+                <span>Duplicate Layer</span>
+                <kbd className={kbdClass}>{MOD}J</kbd>
+              </button>
 
-          {!hasMultipleSelected && (
-            <button
-              onClick={async () => {
-                await useDocumentStore.getState().duplicateLayer(layer.id);
-                useDocumentStore.getState().flipActiveLayer('horizontal');
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
-            >
-              Duplicate & Flip Horizontal
-            </button>
-          )}
+              <button
+                type="button"
+                onClick={() => {
+                  onStartRename();
+                  onClose();
+                }}
+                className={itemClass}
+              >
+                <span>Rename Layer...</span>
+              </button>
 
-          {!hasMultipleSelected && (
-            <button
-              onClick={async () => {
-                await useDocumentStore.getState().duplicateLayer(layer.id);
-                useDocumentStore.getState().flipActiveLayer('vertical');
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
-            >
-              Duplicate & Flip Vertical
-            </button>
-          )}
+              <div className="border-t border-ps-border my-1" />
 
-          {!hasMultipleSelected && (
-            <button
-              onClick={() => {
-                onStartRename();
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
-            >
-              Rename Layer...
-            </button>
-          )}
+              <button
+                type="button"
+                onClick={() => {
+                  void toggleLayerLock(layer.id);
+                  onClose();
+                }}
+                className={itemClass}
+              >
+                <span>{layer.locked ? 'Unlock Layer' : 'Lock Layer'}</span>
+              </button>
 
-          <div className="border-t border-ps-border/70 my-1" />
+              <button
+                type="button"
+                onClick={() => {
+                  void toggleLayerVisibility(layer.id);
+                  onClose();
+                }}
+                className={itemClass}
+              >
+                <span>{layer.visible ? 'Hide Layer' : 'Show Layer'}</span>
+              </button>
 
-          {!hasMultipleSelected && (
-            <button
-              onClick={() => {
-                toggleLayerLock(layer.id);
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
-            >
-              <span>{layer.locked ? 'Unlock Layer' : 'Lock Layer'}</span>
-            </button>
-          )}
-
-          {!hasMultipleSelected && (
-            <button
-              onClick={() => {
-                toggleLayerVisibility(layer.id);
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center"
-            >
-              <span>{layer.visible ? 'Hide Layer' : 'Show Layer'}</span>
-            </button>
-          )}
-
-          {!hasMultipleSelected && (
-            <button
-              disabled={isBottomLayer}
-              onClick={() => {
-                useDocumentStore.getState().toggleLayerClipping(layer.id);
-                onClose();
-              }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <span>{layer.is_clipped ? 'Release Clipping Mask' : 'Create Clipping Mask'}</span>
-              <span className="text-zinc-500 text-[10px] font-mono">⌥⌘G</span>
-            </button>
+              <button
+                type="button"
+                disabled={isBottomLayer}
+                onClick={() => {
+                  void useDocumentStore.getState().toggleLayerClipping(layer.id);
+                  onClose();
+                }}
+                className={itemClass}
+              >
+                <span>{layer.is_clipped ? 'Release Clipping Mask' : 'Create Clipping Mask'}</span>
+              </button>
+            </>
           )}
 
           {hasMultipleSelected ? (
             <button
+              type="button"
               onClick={() => {
-                mergeSelectedLayers();
+                void mergeSelectedLayers();
                 onClose();
               }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center text-blue-400"
+              className={itemClass}
             >
               <span>Merge Selected Layers</span>
-              <span className="text-zinc-500 text-[10px] font-mono">⌘E</span>
+              <kbd className={kbdClass}>{MOD}E</kbd>
             </button>
           ) : (
             <button
+              type="button"
               disabled={isBottomLayer}
               onClick={() => {
-                mergeDown(layer.id);
+                void mergeDown(layer.id);
                 onClose();
               }}
-              className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded flex justify-between items-center disabled:opacity-40 disabled:cursor-not-allowed"
+              className={itemClass}
             >
               <span>Merge Down</span>
-              <span className="text-zinc-500 text-[10px] font-mono">⌘E</span>
+              <kbd className={kbdClass}>{MOD}E</kbd>
             </button>
           )}
 
-          <div className="border-t border-ps-border/70 my-1" />
+          <div className="border-t border-ps-border my-1" />
 
           <button
-            onClick={() => {
-              useDocumentStore.getState().flipActiveLayer('horizontal');
-              onClose();
-            }}
-            className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
+            type="button"
+            onClick={() =>
+              void runOnThisLayer(() => useDocumentStore.getState().flipActiveLayer('horizontal'))
+            }
+            className={itemClass}
           >
-            Flip Horizontal
+            <span>Flip Horizontal</span>
           </button>
 
           <button
-            onClick={() => {
-              useDocumentStore.getState().flipActiveLayer('vertical');
-              onClose();
-            }}
-            className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
+            type="button"
+            onClick={() =>
+              void runOnThisLayer(() => useDocumentStore.getState().flipActiveLayer('vertical'))
+            }
+            className={itemClass}
           >
-            Flip Vertical
+            <span>Flip Vertical</span>
           </button>
 
           <button
-            onClick={() => {
-              useDocumentStore.getState().rotateActiveLayer(90);
-              onClose();
-            }}
-            className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
+            type="button"
+            onClick={() =>
+              void runOnThisLayer(() => useDocumentStore.getState().rotateActiveLayer(90))
+            }
+            className={itemClass}
           >
-            Rotate 90° CW
+            <span>Rotate 90° CW</span>
           </button>
 
           <button
-            onClick={() => {
-              useDocumentStore.getState().rotateActiveLayer(270);
-              onClose();
-            }}
-            className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
+            type="button"
+            onClick={() =>
+              void runOnThisLayer(() => useDocumentStore.getState().rotateActiveLayer(270))
+            }
+            className={itemClass}
           >
-            Rotate 90° CCW
+            <span>Rotate 90° CCW</span>
           </button>
 
-          <div className="border-t border-ps-border/70 my-1" />
+          <div className="border-t border-ps-border my-1" />
 
           <button
+            type="button"
             onClick={() => {
-              clearLayer(layer.id);
+              void clearLayer(layer.id);
               onClose();
             }}
-            className="w-full text-left px-2 py-1.5 hover:bg-ps-active hover:text-white rounded"
+            className={itemClass}
           >
-            Clear Layer Pixels
+            <span>Clear Layer Pixels</span>
           </button>
 
-          <div className="border-t border-ps-border/70 my-1" />
+          <div className="border-t border-ps-border my-1" />
 
           {hasMultipleSelected ? (
             <button
+              type="button"
               onClick={() => {
-                deleteSelectedLayers();
+                void deleteSelectedLayers();
                 onClose();
               }}
-              className="w-full text-left px-2 py-1.5 hover:bg-red-600 hover:text-white rounded text-red-400"
+              className="w-full text-left px-2 py-1 rounded-[4px] hover:bg-red-600 hover:text-white flex justify-between items-center text-[12px] text-red-500 transition-colors group"
             >
               <span>Delete {selectedLayerIds.length} Layers</span>
-              <span className="text-zinc-500 text-[10px] font-mono">Del</span>
+              <kbd className={kbdClass}>Del</kbd>
             </button>
           ) : (
             <button
+              type="button"
               disabled={isOnlyLayer}
               onClick={() => {
-                deleteLayer(layer.id);
+                void deleteLayer(layer.id);
                 onClose();
               }}
-              className="w-full text-left px-2 py-1.5 hover:bg-red-600 hover:text-white rounded text-red-400 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full text-left px-2 py-1 rounded-[4px] hover:bg-red-600 hover:text-white flex justify-between items-center text-[12px] text-red-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors group"
             >
               <span>Delete Layer</span>
-              <span className="text-zinc-500 text-[10px] font-mono">Del</span>
+              <kbd className={kbdClass}>Del</kbd>
             </button>
           )}
         </div>

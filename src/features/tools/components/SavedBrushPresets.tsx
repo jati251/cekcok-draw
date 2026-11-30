@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BrushSettings } from '@/types';
 import { toast } from '@/stores/toastStore';
+import { X } from 'lucide-react';
 import {
   BRUSH_PRESETS_KEY,
   BrushPreset,
@@ -26,12 +27,13 @@ export function SavedBrushPresets({ settings, onSelect }: Props) {
   });
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+
   const persist = (next: BrushPreset[]) => {
-    // Write first so a storage/quota failure cannot look like a successful save.
     localStorage.setItem(BRUSH_PRESETS_KEY, serializeBrushPresets(next));
     setPresets(next);
     setError('');
   };
+
   const run = (action: () => void) => {
     try {
       action();
@@ -39,42 +41,47 @@ export function SavedBrushPresets({ settings, onSelect }: Props) {
       setError(String(e));
     }
   };
+
   return (
     <section
-      className="border-t border-white/10 mt-2 pt-2 px-1 text-xs"
+      className="border-t border-ps-border mt-1.5 pt-2 px-1 text-xs"
       aria-label="Saved brush presets"
     >
-      <p className="text-zinc-400 mb-2">My brushes</p>
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-ps-muted mb-1.5 px-1">
+        My Brushes
+      </p>
       {presets.map((preset) => (
         <div key={preset.id} className="flex items-center gap-1">
           <button
             type="button"
-            className="flex-1 min-w-0 truncate text-left py-1.5 hover:text-blue-300"
+            className="flex-1 min-w-0 truncate text-left px-1.5 py-1 rounded hover:bg-ps-hover text-ps-text"
             onClick={() => onSelect(preset.settings)}
           >
             {preset.name}
           </button>
           <button
             type="button"
-            className="text-zinc-400 hover:text-red-300 px-1"
+            className="text-ps-muted hover:text-red-500 p-1 rounded"
             aria-label={`Delete preset ${preset.name}`}
             onClick={() => run(() => persist(presets.filter((p) => p.id !== preset.id)))}
           >
-            ×
+            <X size={11} />
           </button>
         </div>
       ))}
       <form
-        className="flex gap-1 my-2"
+        className="flex gap-1 my-1.5"
         onSubmit={(event) => {
           event.preventDefault();
           run(() => {
             const trimmed = name.trim();
             if (!trimmed) throw new Error('Enter a preset name');
-            if (presets.some((p) => p.name.toLowerCase() === trimmed.toLowerCase()))
+            if (presets.some((p) => p.name.toLowerCase() === trimmed.toLowerCase())) {
               throw new Error('Choose a different preset name');
-            if (presets.length >= MAX_BRUSH_PRESETS)
+            }
+            if (presets.length >= MAX_BRUSH_PRESETS) {
               throw new Error('Library is full (100 presets)');
+            }
             persist([
               ...presets,
               { id: crypto.randomUUID(), name: trimmed, settings: presetSettings(settings) },
@@ -87,16 +94,19 @@ export function SavedBrushPresets({ settings, onSelect }: Props) {
           aria-label="New brush preset name"
           maxLength={80}
           placeholder="Preset name"
-          className="min-w-0 flex-1 bg-white/5 border border-white/15 rounded px-2 py-1"
+          className="min-w-0 flex-1 bg-ps-bg border border-ps-border rounded-[4px] px-2 py-1 text-[11px] text-ps-text outline-none focus:border-ps-active"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <button type="submit" className="px-2 rounded bg-blue-600">
+        <button
+          type="submit"
+          className="px-2 rounded-[4px] bg-ps-active hover:bg-ps-active-hover text-white text-[11px] font-medium"
+        >
           Save
         </button>
       </form>
-      <div className="flex gap-3 py-1 text-zinc-300">
-        <label className="cursor-pointer hover:text-white">
+      <div className="flex gap-3 py-1 px-1 text-[11px] text-ps-muted">
+        <label className="cursor-pointer hover:text-ps-text">
           Import library
           <input
             type="file"
@@ -112,12 +122,14 @@ export function SavedBrushPresets({ settings, onSelect }: Props) {
                 const imported = parseBrushPresets(await file.text());
                 const merged = new Map(presets.map((p) => [p.name.toLowerCase(), p]));
                 for (const p of imported) {
-                  if (merged.has(p.name.toLowerCase()))
+                  if (merged.has(p.name.toLowerCase())) {
                     throw new Error(`A preset named ${p.name} already exists`);
+                  }
                   merged.set(p.name.toLowerCase(), p);
                 }
-                if (merged.size > MAX_BRUSH_PRESETS)
+                if (merged.size > MAX_BRUSH_PRESETS) {
                   throw new Error('Library would exceed 100 presets');
+                }
                 persist([...merged.values()]);
                 toast.success('Brush library imported', `${imported.length} presets`);
               } catch (e) {
@@ -129,7 +141,7 @@ export function SavedBrushPresets({ settings, onSelect }: Props) {
         <button
           type="button"
           disabled={!presets.length}
-          className="disabled:opacity-40 hover:text-white"
+          className="disabled:opacity-40 hover:text-ps-text"
           onClick={() =>
             run(() => {
               const url = URL.createObjectURL(
@@ -147,7 +159,7 @@ export function SavedBrushPresets({ settings, onSelect }: Props) {
         </button>
       </div>
       {error && (
-        <p role="alert" className="text-red-300 py-1">
+        <p role="alert" className="text-red-500 text-[11px] py-1 px-1">
           {error}
         </p>
       )}

@@ -5,31 +5,30 @@ use crate::core::tile::{TileCoord, TILE_SIZE};
 impl Document {
     pub fn crop(&mut self, x: i32, y: i32, width: u32, height: u32) {
         for layer in &mut self.layers {
-            let mut pixels = Vec::new();
+            let mut next_grid = SparseTileGrid::new();
             for coord in layer.grid.get_allocated_coords() {
                 if let Some(tile) = layer.grid.get_tile(&coord) {
                     let origin_x = coord.x * TILE_SIZE as i32;
                     let origin_y = coord.y * TILE_SIZE as i32;
                     for py in 0..TILE_SIZE {
+                        let target_y = origin_y + py as i32 - y;
+                        if !(0..height as i32).contains(&target_y) {
+                            continue;
+                        }
                         for px in 0..TILE_SIZE {
+                            let target_x = origin_x + px as i32 - x;
+                            if !(0..width as i32).contains(&target_x) {
+                                continue;
+                            }
                             let pixel = tile.get_pixel(px, py);
                             if pixel[3] > 0 {
-                                let target_x = origin_x + px as i32 - x;
-                                let target_y = origin_y + py as i32 - y;
-                                if (0..width as i32).contains(&target_x)
-                                    && (0..height as i32).contains(&target_y)
-                                {
-                                    pixels.push((target_x, target_y, pixel));
-                                }
+                                next_grid.set_pixel_cow(target_x, target_y, pixel);
                             }
                         }
                     }
                 }
             }
-            layer.grid.clear();
-            for (px, py, pixel) in pixels {
-                layer.grid.set_pixel_cow(px, py, pixel);
-            }
+            layer.grid = next_grid;
         }
         self.width = width;
         self.height = height;
@@ -50,6 +49,9 @@ impl Document {
         let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
             return false;
         };
+        if layer.locked {
+            return false;
+        }
         let source = layer.grid.clone();
         layer.grid.clear();
 
@@ -69,6 +71,12 @@ impl Document {
         let (sin_r, cos_r) = rot_rad.sin_cos();
         let tan_sx = skew_x.to_radians().tan();
         let tan_sy = skew_y.to_radians().tan();
+        let skew_det = 1.0 - tan_sx * tan_sy;
+        let inv_skew_det = if skew_det.abs() > 1e-6 {
+            1.0 / skew_det
+        } else {
+            1.0
+        };
 
         // Inverse scale
         let inv_sx = 1.0 / scale_x;
@@ -84,9 +92,9 @@ impl Document {
                 let rx = dx * cos_r - dy * sin_r;
                 let ry = dx * sin_r + dy * cos_r;
 
-                // Inverse skew
-                let kx = rx - ry * tan_sx;
-                let ky = ry - rx * tan_sy;
+                // Exact inverse of [[1, tan_sx], [tan_sy, 1]]
+                let kx = (rx - ry * tan_sx) * inv_skew_det;
+                let ky = (ry - rx * tan_sy) * inv_skew_det;
 
                 // Inverse scale + translate to source center
                 let local_x = kx * inv_sx + doc_w / 2.0;
@@ -129,6 +137,9 @@ impl Document {
         let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) else {
             return false;
         };
+        if layer.locked {
+            return false;
+        }
         let source = layer.grid.clone();
         layer.grid.clear();
 

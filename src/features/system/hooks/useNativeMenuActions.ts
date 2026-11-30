@@ -205,7 +205,7 @@ export const useNativeMenuActions = ({
           } else if (action === 'zoom_out') {
             useEditorStore.getState().setZoom((z) => Math.max(0.05, z / 1.25));
           } else if (action === 'fit_screen') {
-            useEditorStore.getState().resetView();
+            useEditorStore.getState().requestFitView();
           } else if (action === 'undo') {
             useDocumentStore.getState().triggerUndo();
           } else if (action === 'redo') {

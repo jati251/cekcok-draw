@@ -1,4 +1,5 @@
 import { useDocumentStore } from '@/stores/documentStore';
+import { toast } from '@/stores/toastStore';
 import * as bridge from '@/services/tauriBridge';
 import {
   applyInvert,
@@ -19,6 +20,43 @@ interface ShortcutActions {
   onOpenHelpModal?: () => void;
 }
 
+const runQuickLayerOp = (
+  label: string,
+  op: (ctx: CanvasRenderingContext2D, width: number, height: number) => void
+) => {
+  const store = useDocumentStore.getState();
+  const currentDoc = store.doc;
+  if (!currentDoc?.active_layer_id) return;
+  const activeLayer = currentDoc.layers.find((l) => l.id === currentDoc.active_layer_id);
+  if (activeLayer?.locked) {
+    toast.warning('Layer Locked', `Unlock '${activeLayer.name}' to apply ${label}.`);
+    return;
+  }
+
+  const canvas = document.getElementById(
+    `layer-canvas-${currentDoc.active_layer_id}`
+  ) as HTMLCanvasElement | null;
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) return;
+
+  store.pushCanvasSnapshot(label);
+  op(ctx, currentDoc.width, currentDoc.height);
+  store.bumpCanvasRevision();
+  const imgData = ctx.getImageData(0, 0, currentDoc.width, currentDoc.height);
+  void bridge
+    .writeLayerPixels(
+      0,
+      0,
+      currentDoc.width,
+      currentDoc.height,
+      new Uint8Array(imgData.data.buffer),
+      currentDoc.active_layer_id,
+      label
+    )
+    .then(() => useDocumentStore.getState().refreshHistory())
+    .catch((err) => toast.error(`${label} failed`, String(err)));
+};
+
 export const useAppShortcuts = ({
   onOpenNewDoc,
   onOpenOpenFile,
@@ -28,104 +66,27 @@ export const useAppShortcuts = ({
   onOpenUpdateModal,
   onOpenHelpModal,
 }: ShortcutActions) => {
-  const handleInvert = () => {
-    const currentDoc = useDocumentStore.getState().doc;
-    if (!currentDoc || !currentDoc.active_layer_id) return;
-    const canvas = document.getElementById(
-      `layer-canvas-${currentDoc.active_layer_id}`
-    ) as HTMLCanvasElement | null;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        useDocumentStore.getState().pushCanvasSnapshot('Invert Colors');
-        applyInvert(ctx, currentDoc.width, currentDoc.height);
-        useDocumentStore.getState().bumpCanvasRevision();
-        const imgData = ctx.getImageData(0, 0, currentDoc.width, currentDoc.height);
-        bridge
-          .writeLayerPixels(
-            0,
-            0,
-            currentDoc.width,
-            currentDoc.height,
-            new Uint8Array(imgData.data.buffer),
-            currentDoc.active_layer_id
-          )
-          .then(() => bridge.commitStrokeHistory('Invert Colors'))
-          .catch(() => {});
-      }
-    }
-  };
-
-  const handleDesaturate = () => {
-    const currentDoc = useDocumentStore.getState().doc;
-    if (!currentDoc || !currentDoc.active_layer_id) return;
-    const canvas = document.getElementById(
-      `layer-canvas-${currentDoc.active_layer_id}`
-    ) as HTMLCanvasElement | null;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        useDocumentStore.getState().pushCanvasSnapshot('Desaturate');
-        applyDesaturate(ctx, currentDoc.width, currentDoc.height);
-        useDocumentStore.getState().bumpCanvasRevision();
-        const imgData = ctx.getImageData(0, 0, currentDoc.width, currentDoc.height);
-        bridge
-          .writeLayerPixels(
-            0,
-            0,
-            currentDoc.width,
-            currentDoc.height,
-            new Uint8Array(imgData.data.buffer),
-            currentDoc.active_layer_id
-          )
-          .then(() => bridge.commitStrokeHistory('Desaturate'))
-          .catch(() => {});
-      }
-    }
-  };
-
-  const handleAutoTone = () => {
-    const currentDoc = useDocumentStore.getState().doc;
-    if (!currentDoc || !currentDoc.active_layer_id) return;
-    const canvas = document.getElementById(
-      `layer-canvas-${currentDoc.active_layer_id}`
-    ) as HTMLCanvasElement | null;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        const hist = computeHistogram(ctx, currentDoc.width, currentDoc.height);
-        let autoBlack = 0;
-        let autoWhite = 255;
-        for (let i = 0; i < 256; i++) {
-          if (hist[i] > 10) {
-            autoBlack = i;
-            break;
-          }
+  const handleInvert = () => runQuickLayerOp('Invert Colors', applyInvert);
+  const handleDesaturate = () => runQuickLayerOp('Desaturate', applyDesaturate);
+  const handleAutoTone = () =>
+    runQuickLayerOp('Auto Tone (Levels)', (ctx, width, height) => {
+      const hist = computeHistogram(ctx, width, height);
+      let autoBlack = 0;
+      let autoWhite = 255;
+      for (let i = 0; i < 256; i++) {
+        if (hist[i] > 10) {
+          autoBlack = i;
+          break;
         }
-        for (let i = 255; i >= 0; i--) {
-          if (hist[i] > 10) {
-            autoWhite = i;
-            break;
-          }
-        }
-        useDocumentStore.getState().pushCanvasSnapshot('Auto Tone (Levels)');
-        applyLevels(ctx, currentDoc.width, currentDoc.height, autoBlack, 1.0, autoWhite, 0, 255);
-        useDocumentStore.getState().bumpCanvasRevision();
-        const imgData = ctx.getImageData(0, 0, currentDoc.width, currentDoc.height);
-        bridge
-          .writeLayerPixels(
-            0,
-            0,
-            currentDoc.width,
-            currentDoc.height,
-            new Uint8Array(imgData.data.buffer),
-            currentDoc.active_layer_id
-          )
-          .then(() => bridge.commitStrokeHistory('Auto Tone (Levels)'))
-          .catch(() => {});
       }
-    }
-  };
+      for (let i = 255; i >= 0; i--) {
+        if (hist[i] > 10) {
+          autoWhite = i;
+          break;
+        }
+      }
+      applyLevels(ctx, width, height, autoBlack, 1.0, autoWhite, 0, 255);
+    });
 
   useKeyboardShortcuts({
     onOpenNewDoc,

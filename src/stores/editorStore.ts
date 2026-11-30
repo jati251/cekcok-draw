@@ -6,8 +6,9 @@ import {
   TextSettings,
   SelectionArea,
   TabletTelemetry,
+  TransformState,
 } from '@/types';
-import { hexToRgba } from '@/utils/color';
+import { hexToRgba, normalizeHexColor } from '@/utils/color';
 
 export interface TextLayerData {
   text: string;
@@ -21,41 +22,76 @@ export interface TextLayerData {
 }
 
 export type ThemeMode = 'dark' | 'light' | 'system';
+export type PasteboardShade = 'default' | 'dark' | 'light';
+export type GradientType = 'linear' | 'radial';
+
+const RECENT_COLORS_KEY = 'cekcok_recent_colors';
+const CUSTOM_SWATCHES_KEY = 'cekcok_custom_swatches';
+const AUTOSAVE_SEC_KEY = 'cekcok_autosave_sec';
+const PASTEBOARD_KEY = 'cekcok_pasteboard_shade';
+
+const loadStoredStringArray = (key: string, fallback: string[]): string[] => {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string')
+      : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const loadStoredNumber = (key: string, fallback: number): number => {
+  if (typeof window === 'undefined') return fallback;
+  const raw = Number(localStorage.getItem(key));
+  return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+};
 
 interface EditorState {
   theme: ThemeMode;
+  pasteboardShade: PasteboardShade;
+  autosaveIntervalSec: number;
   activeTool: ToolType;
   brushSettings: BrushSettings;
   shapeSettings: ShapeSettings;
   textSettings: TextSettings;
   smudgeStrength: number;
-  primaryColor: string; // Hex e.g. '#2563eb'
-  secondaryColor: string; // Hex e.g. '#ffffff'
-  zoom: number; // 0.05 to 32.0 (1.0 = 100%)
+  gradientType: GradientType;
+  primaryColor: string;
+  secondaryColor: string;
+  recentColors: string[];
+  customSwatches: string[];
+  zoom: number;
   pan: { x: number; y: number };
+  canvasFlippedH: boolean;
+  fitViewTrigger: number;
   cursorPos: { x: number; y: number };
-  mouseClientPos: { x: number; y: number };
-  isPointerOverCanvas: boolean;
-  isDrawing: boolean;
   showGrid: boolean;
   showRulers: boolean;
   activePanel: 'layers' | 'history' | 'color' | 'adjustments' | 'all';
   activeAdjustmentTab: 'brightness' | 'huesat' | 'levels' | 'blur' | 'quick' | null;
   isSidebarCollapsed: boolean;
   isPreferencesOpen: boolean;
+  isCommandPaletteOpen: boolean;
   selection: SelectionArea | null;
   activeTextNode: { x: number; y: number; text: string; layerId?: string } | null;
   textLayersData: Record<string, TextLayerData>;
   tabletTelemetry: TabletTelemetry;
-  transformState: import('../types').TransformState | null;
+  transformState: TransformState | null;
   cropBounds: { x: number; y: number; width: number; height: number } | null;
 
   bucketTolerance: number;
   bucketContiguous: boolean;
 
   setTheme: (theme: ThemeMode) => void;
+  setPasteboardShade: (shade: PasteboardShade) => void;
+  setAutosaveIntervalSec: (seconds: number) => void;
   setBucketTolerance: (tolerance: number) => void;
   setBucketContiguous: (contiguous: boolean) => void;
+  setGradientType: (type: GradientType) => void;
   setActiveTool: (tool: ToolType) => void;
   setBrushSettings: (settings: Partial<BrushSettings>) => void;
   setShapeSettings: (settings: Partial<ShapeSettings>) => void;
@@ -66,18 +102,20 @@ interface EditorState {
   setPrimaryColor: (hex: string) => void;
   setSecondaryColor: (hex: string) => void;
   swapColors: () => void;
+  addCustomSwatch: (hex: string) => void;
+  removeCustomSwatch: (hex: string) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
   setPan: (
     pan: { x: number; y: number } | ((prev: { x: number; y: number }) => { x: number; y: number })
   ) => void;
+  toggleCanvasFlipH: () => void;
+  requestFitView: () => void;
   setCursorPos: (pos: { x: number; y: number }) => void;
-  setMouseClientPos: (pos: { x: number; y: number }) => void;
-  setIsPointerOverCanvas: (isOver: boolean) => void;
-  setIsDrawing: (drawing: boolean) => void;
   setShowGrid: (show: boolean) => void;
   setShowRulers: (show: boolean) => void;
   setIsSidebarCollapsed: (collapsed: boolean) => void;
   setIsPreferencesOpen: (open: boolean) => void;
+  setIsCommandPaletteOpen: (open: boolean) => void;
   setActivePanel: (panel: 'layers' | 'history' | 'color' | 'adjustments' | 'all') => void;
   setActiveAdjustmentTab: (
     tab: 'brightness' | 'huesat' | 'levels' | 'blur' | 'quick' | null
@@ -89,7 +127,7 @@ interface EditorState {
   setTextLayerData: (layerId: string, data: TextLayerData) => void;
   removeTextLayerData: (layerId: string) => void;
   setTabletTelemetry: (telemetry: Partial<TabletTelemetry>) => void;
-  setTransformState: (transform: import('../types').TransformState | null) => void;
+  setTransformState: (transform: TransformState | null) => void;
   setCropBounds: (bounds: { x: number; y: number; width: number; height: number } | null) => void;
   resetView: () => void;
 }
@@ -99,6 +137,11 @@ export const useEditorStore = create<EditorState>((set) => ({
     typeof window !== 'undefined'
       ? (localStorage.getItem('cekcok_theme') as ThemeMode) || 'dark'
       : 'dark',
+  pasteboardShade:
+    typeof window !== 'undefined'
+      ? (localStorage.getItem(PASTEBOARD_KEY) as PasteboardShade) || 'default'
+      : 'default',
+  autosaveIntervalSec: loadStoredNumber(AUTOSAVE_SEC_KEY, 45),
   activeTool: 'brush',
   brushSettings: {
     type: 'round_soft',
@@ -107,7 +150,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     opacity: 1.0,
     flow: 1.0,
     spacing: 0.15,
-    color: [37, 99, 235, 255],
+    color: [10, 132, 255, 255],
     angle: 45,
     grain: 0.5,
     scatter: 0.5,
@@ -126,28 +169,32 @@ export const useEditorStore = create<EditorState>((set) => ({
     radius: 8,
   },
   textSettings: {
-    fontFamily: 'Inter, sans-serif',
+    fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
     fontSize: 36,
     fontWeight: 'normal',
     align: 'left',
   },
   smudgeStrength: 0.5,
-  primaryColor: '#2563eb',
+  gradientType: 'linear',
+  primaryColor: '#0a84ff',
   secondaryColor: '#ffffff',
+  recentColors: loadStoredStringArray(RECENT_COLORS_KEY, ['#0a84ff', '#ffffff', '#000000']),
+  customSwatches: loadStoredStringArray(CUSTOM_SWATCHES_KEY, []),
   zoom: 1.0,
   pan: { x: 0, y: 0 },
+  canvasFlippedH: false,
+  fitViewTrigger: 0,
   cursorPos: { x: 0, y: 0 },
-  mouseClientPos: { x: 0, y: 0 },
-  isPointerOverCanvas: false,
-  isDrawing: false,
   showGrid: false,
   showRulers: true,
   isSidebarCollapsed: false,
   isPreferencesOpen: false,
+  isCommandPaletteOpen: false,
   activePanel: 'all',
   activeAdjustmentTab: null,
   selection: null,
   activeTextNode: null,
+  textLayersData: {},
   tabletTelemetry: {
     isStylus: false,
     pointerType: 'none',
@@ -167,16 +214,30 @@ export const useEditorStore = create<EditorState>((set) => ({
     }
     set({ theme });
   },
+  setPasteboardShade: (pasteboardShade) => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(PASTEBOARD_KEY, pasteboardShade);
+    }
+    set({ pasteboardShade });
+  },
+  setAutosaveIntervalSec: (seconds) => {
+    const clamped = Math.max(15, Math.min(600, Math.round(seconds)));
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(AUTOSAVE_SEC_KEY, String(clamped));
+    }
+    set({ autosaveIntervalSec: clamped });
+  },
   setBucketTolerance: (bucketTolerance) =>
     set({ bucketTolerance: Math.max(0, Math.min(255, bucketTolerance)) }),
   setBucketContiguous: (bucketContiguous) => set({ bucketContiguous }),
+  setGradientType: (gradientType) => set({ gradientType }),
 
   setActiveTool: (activeTool) =>
-    set({
+    set((state) => ({
       activeTool,
-      activeTextNode: null,
-      isDrawing: false,
-    }),
+      activeTextNode: activeTool === 'text' ? state.activeTextNode : null,
+      cropBounds: activeTool === 'crop' ? state.cropBounds : null,
+    })),
   setBrushSettings: (settings) =>
     set((state) => ({
       brushSettings: { ...state.brushSettings, ...settings },
@@ -204,15 +265,36 @@ export const useEditorStore = create<EditorState>((set) => ({
         size: Math.max(1, state.brushSettings.size - delta),
       },
     })),
-  setPrimaryColor: (primaryColor) =>
-    set((state) => ({
-      primaryColor,
-      brushSettings: {
-        ...state.brushSettings,
-        color: hexToRgba(primaryColor, Math.round(state.brushSettings.opacity * 255)),
-      },
-    })),
-  setSecondaryColor: (secondaryColor) => set({ secondaryColor }),
+  setPrimaryColor: (rawHex) =>
+    set((state) => {
+      const normalized = normalizeHexColor(rawHex);
+      if (!normalized) return state;
+      const nextRecent = [
+        normalized,
+        ...state.recentColors.filter((c) => c.toLowerCase() !== normalized),
+      ].slice(0, 10);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(RECENT_COLORS_KEY, JSON.stringify(nextRecent));
+        } catch {
+          // ignore quota error
+        }
+      }
+      return {
+        primaryColor: normalized,
+        recentColors: nextRecent,
+        brushSettings: {
+          ...state.brushSettings,
+          color: hexToRgba(normalized, Math.round(state.brushSettings.opacity * 255)),
+        },
+      };
+    }),
+  setSecondaryColor: (rawHex) =>
+    set((state) => {
+      const normalized = normalizeHexColor(rawHex);
+      if (!normalized) return state;
+      return { secondaryColor: normalized };
+    }),
   swapColors: () =>
     set((state) => {
       const nextPrimary = state.secondaryColor;
@@ -226,6 +308,33 @@ export const useEditorStore = create<EditorState>((set) => ({
         },
       };
     }),
+  addCustomSwatch: (rawHex) =>
+    set((state) => {
+      const normalized = normalizeHexColor(rawHex);
+      if (!normalized) return state;
+      if (state.customSwatches.includes(normalized)) return state;
+      const next = [normalized, ...state.customSwatches].slice(0, 24);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(CUSTOM_SWATCHES_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return { customSwatches: next };
+    }),
+  removeCustomSwatch: (hex) =>
+    set((state) => {
+      const next = state.customSwatches.filter((c) => c.toLowerCase() !== hex.toLowerCase());
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(CUSTOM_SWATCHES_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return { customSwatches: next };
+    }),
   setZoom: (zoom) =>
     set((state) => ({
       zoom:
@@ -237,22 +346,17 @@ export const useEditorStore = create<EditorState>((set) => ({
     set((state) => ({
       pan: typeof pan === 'function' ? pan(state.pan) : pan,
     })),
+  toggleCanvasFlipH: () => set((state) => ({ canvasFlippedH: !state.canvasFlippedH })),
+  requestFitView: () => set((state) => ({ fitViewTrigger: state.fitViewTrigger + 1 })),
   setCursorPos: (cursorPos) =>
     set((state) =>
       state.cursorPos.x === cursorPos.x && state.cursorPos.y === cursorPos.y ? state : { cursorPos }
     ),
-  setMouseClientPos: (mouseClientPos) =>
-    set((state) =>
-      state.mouseClientPos.x === mouseClientPos.x && state.mouseClientPos.y === mouseClientPos.y
-        ? state
-        : { mouseClientPos }
-    ),
-  setIsPointerOverCanvas: (isPointerOverCanvas) => set({ isPointerOverCanvas }),
-  setIsDrawing: (isDrawing) => set({ isDrawing }),
   setShowGrid: (showGrid) => set({ showGrid }),
   setShowRulers: (showRulers) => set({ showRulers }),
   setIsSidebarCollapsed: (isSidebarCollapsed) => set({ isSidebarCollapsed }),
   setIsPreferencesOpen: (isPreferencesOpen) => set({ isPreferencesOpen }),
+  setIsCommandPaletteOpen: (isCommandPaletteOpen) => set({ isCommandPaletteOpen }),
   setActivePanel: (activePanel) => set({ activePanel, isSidebarCollapsed: false }),
   setActiveAdjustmentTab: (activeAdjustmentTab) =>
     set({
@@ -262,7 +366,6 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   setSelection: (selection) => set({ selection }),
   setActiveTextNode: (activeTextNode) => set({ activeTextNode }),
-  textLayersData: {},
   setTextLayerData: (layerId, data) =>
     set((state) => ({
       textLayersData: { ...state.textLayersData, [layerId]: data },
@@ -293,5 +396,5 @@ export const useEditorStore = create<EditorState>((set) => ({
     }),
   setTransformState: (transformState) => set({ transformState }),
   setCropBounds: (cropBounds) => set({ cropBounds }),
-  resetView: () => set({ zoom: 1.0, pan: { x: 0, y: 0 } }),
+  resetView: () => set({ zoom: 1.0, pan: { x: 0, y: 0 }, canvasFlippedH: false }),
 }));

@@ -8,8 +8,6 @@ interface Props {
 export const PixelGrid: React.FC<Props> = ({ showGrid, zoom }) => {
   if (!showGrid || zoom <= 0) return null;
 
-  // Calculate adaptive dynamic grid steps based on zoom level (Photoshop dynamic grid standard)
-  // Target ~60-80 screen pixels between major grid lines
   const targetScreenDistance = 60;
   const rawDocStep = targetScreenDistance / zoom;
   const power = Math.pow(10, Math.floor(Math.log10(rawDocStep)));
@@ -25,15 +23,17 @@ export const PixelGrid: React.FC<Props> = ({ showGrid, zoom }) => {
   const majorStep = Math.max(1, calculatedStep);
   const minorStep = Math.max(1, majorStep / 5);
 
-  // When zoomed in close (>= 400%), render crisp 1px pixel boundaries
+  // At high zoom (>= 400%), draw crisp 1 screen-pixel gridlines around every document pixel
+  // using 1/zoom thickness so the line never fills the entire 1x1 document cell.
   if (zoom >= 4) {
+    const lineThickness = `${1 / zoom}px`;
     return (
       <div
         className="absolute inset-0 pointer-events-none z-40"
         style={{
           backgroundImage: `
-            linear-gradient(to right, rgba(0, 0, 0, 0.3) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(0, 0, 0, 0.3) 1px, transparent 1px)
+            linear-gradient(to right, rgba(128, 128, 128, 0.38) ${lineThickness}, transparent ${lineThickness}),
+            linear-gradient(to bottom, rgba(128, 128, 128, 0.38) ${lineThickness}, transparent ${lineThickness})
           `,
           backgroundSize: '1px 1px',
         }}
@@ -41,16 +41,17 @@ export const PixelGrid: React.FC<Props> = ({ showGrid, zoom }) => {
     );
   }
 
-  // Adaptive Dynamic Grid: 1-2-5 scale major grid with 5 subdivisions
+  const lineW = `${Math.max(0.5, 1 / zoom)}px`;
+
   return (
     <div
       className="absolute inset-0 pointer-events-none z-40 transition-none"
       style={{
         backgroundImage: `
-          linear-gradient(to right, rgba(59, 130, 246, 0.5) 1px, transparent 1px),
-          linear-gradient(to bottom, rgba(59, 130, 246, 0.5) 1px, transparent 1px),
-          linear-gradient(to right, rgba(148, 163, 184, 0.22) 1px, transparent 1px),
-          linear-gradient(to bottom, rgba(148, 163, 184, 0.22) 1px, transparent 1px)
+          linear-gradient(to right, rgba(10, 132, 255, 0.42) ${lineW}, transparent ${lineW}),
+          linear-gradient(to bottom, rgba(10, 132, 255, 0.42) ${lineW}, transparent ${lineW}),
+          linear-gradient(to right, rgba(148, 163, 184, 0.2) ${lineW}, transparent ${lineW}),
+          linear-gradient(to bottom, rgba(148, 163, 184, 0.2) ${lineW}, transparent ${lineW})
         `,
         backgroundSize: `${majorStep}px ${majorStep}px, ${majorStep}px ${majorStep}px, ${minorStep}px ${minorStep}px, ${minorStep}px ${minorStep}px`,
       }}

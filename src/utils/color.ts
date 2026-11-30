@@ -2,8 +2,24 @@
  * Robust Color Space Mathematics (HEX, RGBA, HSL, HSV)
  */
 
+export const normalizeHexColor = (raw: string): string | null => {
+  const cleaned = raw.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+    const expanded = cleaned
+      .split('')
+      .map((c) => c + c)
+      .join('');
+    return `#${expanded.toLowerCase()}`;
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return `#${cleaned.toLowerCase()}`;
+  }
+  return null;
+};
+
 export const hexToRgba = (hex: string, alpha = 255): [number, number, number, number] => {
-  const cleanHex = hex.replace('#', '');
+  const normalized = normalizeHexColor(hex);
+  const cleanHex = normalized ? normalized.slice(1) : hex.replace('#', '');
   const r = parseInt(cleanHex.substring(0, 2), 16) || 0;
   const g = parseInt(cleanHex.substring(2, 4), 16) || 0;
   const b = parseInt(cleanHex.substring(4, 6), 16) || 0;

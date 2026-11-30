@@ -1,65 +1,63 @@
 import React, { useState } from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '@/stores/editorStore';
 import { BLEND_MODES } from '@/config/blendModes';
-import { Check, Lock, Unlock, Shapes, Image as ImageIcon } from 'lucide-react';
+import { Eye, EyeOff, Lock, Unlock, Shapes, Image as ImageIcon } from 'lucide-react';
 import { BlendMode, LayerMetadata } from '@/types';
 import { LayerThumbnail } from '@/features/layers/components/LayerThumbnail';
 import { LayerContextMenu } from '@/features/layers/components/LayerContextMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { Reorder } from 'framer-motion';
 
-const getBlendModeAbbr = (mode: string): string => {
-  switch (mode) {
-    case 'normal':
-      return 'N';
-    case 'multiply':
-      return 'M';
-    case 'screen':
-      return 'S';
-    case 'overlay':
-      return 'O';
-    case 'darken':
-      return 'Dk';
-    case 'lighten':
-      return 'Lt';
-    case 'color_dodge':
-      return 'CD';
-    case 'color_burn':
-      return 'CB';
-    case 'hard_light':
-      return 'HL';
-    case 'soft_light':
-      return 'SL';
-    case 'difference':
-      return 'Df';
-    case 'exclusion':
-      return 'Ex';
-    case 'hue':
-      return 'H';
-    case 'saturation':
-      return 'St';
-    case 'color':
-      return 'C';
-    case 'luminosity':
-      return 'L';
-    default:
-      return 'N';
-  }
+const BLEND_MODE_ABBR: Record<string, string> = {
+  normal: 'N',
+  multiply: 'M',
+  screen: 'S',
+  overlay: 'O',
+  darken: 'Dk',
+  lighten: 'Lt',
+  color_dodge: 'CD',
+  color_burn: 'CB',
+  linear_dodge: 'LA',
+  vivid_light: 'VL',
+  hard_light: 'HL',
+  soft_light: 'SL',
+  difference: 'Df',
+  exclusion: 'Ex',
+  hue: 'H',
+  saturation: 'St',
+  color: 'C',
+  luminosity: 'L',
 };
 
 export const LayerPanel: React.FC = () => {
-  const doc = useDocumentStore((s) => s.doc);
-  const selectedLayerIds = useDocumentStore((s) => s.selectedLayerIds);
-  const selectLayer = useDocumentStore((s) => s.selectLayer);
-  const changeLayerOpacity = useDocumentStore((s) => s.changeLayerOpacity);
-  const toggleLayerVisibility = useDocumentStore((s) => s.toggleLayerVisibility);
-  const toggleLayerLock = useDocumentStore((s) => s.toggleLayerLock);
-  const renameLayer = useDocumentStore((s) => s.renameLayer);
-  const changeLayerBlendMode = useDocumentStore((s) => s.changeLayerBlendMode);
-  const toggleSelectLayer = useDocumentStore((s) => s.toggleSelectLayer);
-  const selectLayerRange = useDocumentStore((s) => s.selectLayerRange);
-  const reorderLayer = useDocumentStore((s) => s.reorderLayer);
+  const {
+    doc,
+    selectedLayerIds,
+    selectLayer,
+    changeLayerOpacity,
+    toggleLayerVisibility,
+    toggleLayerLock,
+    renameLayer,
+    changeLayerBlendMode,
+    toggleSelectLayer,
+    selectLayerRange,
+    reorderLayer,
+  } = useDocumentStore(
+    useShallow((s) => ({
+      doc: s.doc,
+      selectedLayerIds: s.selectedLayerIds,
+      selectLayer: s.selectLayer,
+      changeLayerOpacity: s.changeLayerOpacity,
+      toggleLayerVisibility: s.toggleLayerVisibility,
+      toggleLayerLock: s.toggleLayerLock,
+      renameLayer: s.renameLayer,
+      changeLayerBlendMode: s.changeLayerBlendMode,
+      toggleSelectLayer: s.toggleSelectLayer,
+      selectLayerRange: s.selectLayerRange,
+      reorderLayer: s.reorderLayer,
+    }))
+  );
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
@@ -68,19 +66,14 @@ export const LayerPanel: React.FC = () => {
     y: number;
     layer: LayerMetadata;
   } | null>(null);
-
-  const [draggedLayerId, setDraggedLayerId] = useState<string | null>(null);
-  const [reorderedList, setReorderedList] = useState<LayerMetadata[] | null>(null);
-
-  const layersOrder = React.useMemo(() => {
-    if (draggedLayerId && reorderedList) {
-      return reorderedList;
-    }
-    return doc ? [...doc.layers].reverse() : [];
-  }, [doc, draggedLayerId, reorderedList]);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; position: 'above' | 'below' } | null>(
+    null
+  );
 
   if (!doc) return null;
 
+  const visualLayers = [...doc.layers].reverse();
   const activeLayer = doc.layers.find((l) => l.id === doc.active_layer_id);
 
   const handleStartRename = (layer: LayerMetadata) => {
@@ -90,142 +83,154 @@ export const LayerPanel: React.FC = () => {
 
   const handleFinishRename = () => {
     if (renamingId && renameText.trim()) {
-      renameLayer(renamingId, renameText.trim());
+      void renameLayer(renamingId, renameText.trim());
     }
     setRenamingId(null);
   };
 
+  const handleDropOnLayer = (targetId: string, position: 'above' | 'below') => {
+    if (!draggedId || draggedId === targetId) {
+      setDraggedId(null);
+      setDropTarget(null);
+      return;
+    }
+    const fromDocIdx = doc.layers.findIndex((l) => l.id === draggedId);
+    const targetDocIdx = doc.layers.findIndex((l) => l.id === targetId);
+    if (fromDocIdx !== -1 && targetDocIdx !== -1) {
+      // Visual top = higher doc index; visual bottom = lower doc index
+      let toIdx = position === 'above' ? targetDocIdx : targetDocIdx - 1;
+      if (fromDocIdx > targetDocIdx) {
+        toIdx = position === 'above' ? targetDocIdx + 1 : targetDocIdx;
+      }
+      toIdx = Math.max(0, Math.min(doc.layers.length - 1, toIdx));
+      if (fromDocIdx !== toIdx) {
+        void reorderLayer(draggedId, toIdx);
+      }
+    }
+    setDraggedId(null);
+    setDropTarget(null);
+  };
+
   return (
     <div className="flex flex-col h-full bg-transparent text-xs select-none relative">
-      {/* Top Card: Active Layer Mode & Opacity */}
-      <div className="p-2.5 mx-2.5 my-2 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-2 shadow-sm">
-        <div className="flex items-center justify-between space-x-2">
-          <label className="text-zinc-400 text-[9px] uppercase font-semibold tracking-wider w-12">
+      {/* Blend Mode & Opacity Control Strip */}
+      <div className="px-2.5 py-2 border-b border-ps-border bg-ps-panel space-y-1.5 flex-shrink-0">
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="layer-blend-select"
+            className="text-ps-muted text-[10px] font-medium w-11 flex-shrink-0"
+          >
             Blend
           </label>
           <select
+            id="layer-blend-select"
             value={activeLayer?.blend_mode || 'normal'}
             onChange={(e) => {
-              if (activeLayer) changeLayerBlendMode(activeLayer.id, e.target.value as BlendMode);
+              if (activeLayer)
+                void changeLayerBlendMode(activeLayer.id, e.target.value as BlendMode);
             }}
             disabled={!activeLayer}
-            className="flex-1 bg-zinc-900 border border-white/10 rounded-xl px-2.5 py-1 text-zinc-200 focus:outline-none focus:border-blue-500 text-[11px] font-medium cursor-pointer shadow-sm"
+            className="flex-1 bg-ps-surface border border-ps-border rounded-[4px] px-2 py-0.5 text-ps-text focus:outline-none focus:border-ps-active text-[11px] font-medium cursor-pointer"
           >
             {BLEND_MODES.map((mode) => (
-              <option key={mode.value} value={mode.value} className="bg-zinc-900 text-zinc-200">
+              <option key={mode.value} value={mode.value}>
                 {mode.label}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="flex items-center justify-between space-x-2">
-          <label className="text-zinc-400 text-[9px] uppercase font-semibold tracking-wider w-12">
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="layer-opacity-slider"
+            className="text-ps-muted text-[10px] font-medium w-11 flex-shrink-0"
+          >
             Opacity
           </label>
-          <div className="flex-1 flex items-center space-x-2">
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={activeLayer?.opacity ?? 1}
-              onChange={(e) => {
-                if (activeLayer) changeLayerOpacity(activeLayer.id, Number(e.target.value));
-              }}
-              disabled={!activeLayer}
-              className="flex-1 accent-blue-500 cursor-pointer h-1.5 bg-white/10 rounded-full appearance-none"
-            />
-            <span className="font-mono text-[11px] w-8 text-right text-blue-400 font-semibold">
-              {Math.round((activeLayer?.opacity ?? 1) * 100)}%
-            </span>
-          </div>
+          <input
+            id="layer-opacity-slider"
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value={activeLayer?.opacity ?? 1}
+            onChange={(e) => {
+              if (activeLayer) void changeLayerOpacity(activeLayer.id, Number(e.target.value));
+            }}
+            disabled={!activeLayer}
+            className="flex-1"
+          />
+          <span className="font-mono text-[11px] w-8 text-right text-ps-text">
+            {Math.round((activeLayer?.opacity ?? 1) * 100)}%
+          </span>
         </div>
       </div>
 
-      {/* Layer Stack List (Procreate Card Stack) */}
-      <Reorder.Group
-        as="div"
-        axis="y"
-        values={layersOrder}
-        onReorder={setReorderedList}
-        className="flex-1 overflow-y-auto px-2.5 pb-2 space-y-1.5 min-h-[140px] no-scrollbar"
-      >
-        {layersOrder.map((layer) => {
+      {/* Native Dense Layer List with HTML5 Drag-and-Drop Reorder */}
+      <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5 min-h-[120px]">
+        {visualLayers.map((layer) => {
           const isPrimaryActive = layer.id === doc.active_layer_id;
           const isSelected = selectedLayerIds.includes(layer.id) || isPrimaryActive;
           const isText = layer.name.startsWith('Text') || layer.layer_type === 'text';
           const isShape = layer.name.startsWith('Shape') || layer.layer_type === 'shape';
-
-          const handleLayerCardClick = (e: React.MouseEvent) => {
-            if (e.shiftKey) {
-              selectLayerRange(layer.id);
-            } else if (e.metaKey || e.ctrlKey) {
-              toggleSelectLayer(layer.id);
-            } else {
-              selectLayer(layer.id);
-            }
-          };
+          const isDropAbove = dropTarget?.id === layer.id && dropTarget.position === 'above';
+          const isDropBelow = dropTarget?.id === layer.id && dropTarget.position === 'below';
 
           return (
-            <Reorder.Item
-              as="div"
-              value={layer}
+            <div
               key={layer.id}
-              onDragStart={() => setDraggedLayerId(layer.id)}
-              onDragEnd={() => {
-                const currentOrder = reorderedList || layersOrder;
-                const fromIndex = doc.layers.findIndex((l) => l.id === layer.id);
-                const newVisualIndex = currentOrder.findIndex((l) => l.id === layer.id);
-
-                if (fromIndex !== -1 && newVisualIndex !== -1) {
-                  const toIndex = currentOrder.length - 1 - newVisualIndex;
-                  if (fromIndex !== toIndex) {
-                    reorderLayer(layer.id, toIndex);
-                  }
-                }
-                setDraggedLayerId(null);
-                setReorderedList(null);
+              draggable={renamingId !== layer.id}
+              onDragStart={(e) => {
+                setDraggedId(layer.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', layer.id);
               }}
-              onClick={handleLayerCardClick}
-              onContextMenu={(e: React.MouseEvent) => {
+              onDragOver={(e) => {
+                if (!draggedId || draggedId === layer.id) return;
+                e.preventDefault();
+                const rect = e.currentTarget.getBoundingClientRect();
+                const position = e.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
+                setDropTarget({ id: layer.id, position });
+              }}
+              onDragLeave={() => {
+                if (dropTarget?.id === layer.id) setDropTarget(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDropOnLayer(layer.id, dropTarget?.position ?? 'above');
+              }}
+              onDragEnd={() => {
+                setDraggedId(null);
+                setDropTarget(null);
+              }}
+              onClick={(e) => {
+                if (e.shiftKey) selectLayerRange(layer.id);
+                else if (e.metaKey || e.ctrlKey) toggleSelectLayer(layer.id);
+                else void selectLayer(layer.id);
+              }}
+              onContextMenu={(e) => {
                 e.preventDefault();
                 setContextMenu({ x: e.clientX, y: e.clientY, layer });
               }}
-              className={`group flex items-center justify-between px-3 py-2 rounded-2xl cursor-grab active:cursor-grabbing border transition-all duration-150 relative ${
+              className={`group flex items-center justify-between px-2 py-1.5 rounded-[5px] cursor-default border transition-colors relative ${
                 isPrimaryActive
-                  ? 'bg-blue-600/15 border-blue-500/60 text-white shadow-md ring-1 ring-blue-400/40'
+                  ? 'bg-ps-active/15 border-ps-active/50 text-ps-text'
                   : isSelected
-                    ? 'bg-blue-600/10 border-blue-500/30 text-zinc-100 shadow-xs'
-                    : 'bg-zinc-900/50 border-white/[0.07] text-zinc-300 hover:bg-zinc-800/60 hover:text-white hover:border-white/15'
-              } ${draggedLayerId === layer.id ? 'opacity-90 shadow-2xl ring-1 ring-blue-400 z-50' : ''}`}
+                    ? 'bg-ps-active/10 border-ps-active/25 text-ps-text'
+                    : 'bg-transparent border-transparent text-ps-text hover:bg-ps-hover'
+              } ${draggedId === layer.id ? 'opacity-45' : ''} ${
+                isDropAbove ? 'border-t-2 border-t-ps-active' : ''
+              } ${isDropBelow ? 'border-b-2 border-b-ps-active' : ''}`}
             >
-              <div className="flex items-center space-x-2.5 min-w-0 flex-1">
-                {/* Clipping Indicator */}
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 {layer.is_clipped && (
-                  <div className="flex items-center justify-center w-3 h-full text-blue-400">
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <polyline points="15 10 20 15 15 20"></polyline>
-                      <path d="M4 4v7a4 4 0 0 0 4 4h12"></path>
-                    </svg>
-                  </div>
+                  <span className="text-ps-active text-[11px] font-mono pl-0.5" title="Clipped">
+                    ↳
+                  </span>
                 )}
 
-                {/* Layer Thumbnail */}
-                <div className="w-8 h-8 rounded-xl border border-white/10 bg-transparency-grid overflow-hidden flex-shrink-0 shadow-inner pointer-events-none">
-                  <LayerThumbnail layerId={layer.id} />
-                </div>
+                <LayerThumbnail layerId={layer.id} />
 
-                {/* Layer Type Badge */}
                 {isText ? (
                   <button
                     type="button"
@@ -256,28 +261,17 @@ export const LayerPanel: React.FC = () => {
                         });
                       }
                     }}
-                    className="rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 font-serif font-bold text-[10px] w-5 h-5 flex items-center justify-center flex-shrink-0 hover:scale-110 active:scale-95 transition-all"
-                    title="Typography Text Layer"
+                    className="rounded-[3px] bg-purple-500/15 text-purple-500 font-serif font-bold text-[10px] w-4 h-4 flex items-center justify-center flex-shrink-0"
+                    title="Edit Text Layer"
                   >
                     T
                   </button>
                 ) : isShape ? (
-                  <span
-                    className="rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 flex items-center justify-center flex-shrink-0 w-5 h-5"
-                    title="Vector Shape Layer"
-                  >
-                    <Shapes size={11} />
-                  </span>
+                  <Shapes size={12} className="text-amber-500 flex-shrink-0" />
                 ) : (
-                  <span
-                    className="rounded-lg bg-blue-500/20 border border-blue-500/40 text-blue-300 flex items-center justify-center flex-shrink-0 w-5 h-5"
-                    title="Raster Paint Layer"
-                  >
-                    <ImageIcon size={11} />
-                  </span>
+                  <ImageIcon size={12} className="text-ps-dim flex-shrink-0" />
                 )}
 
-                {/* Layer Name / Inline Rename Input */}
                 {renamingId === layer.id ? (
                   <input
                     autoFocus
@@ -290,7 +284,7 @@ export const LayerPanel: React.FC = () => {
                       if (e.key === 'Escape') setRenamingId(null);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className="bg-zinc-950 border border-blue-500 rounded-lg px-2 py-0.5 text-xs text-zinc-100 outline-none w-full max-w-[120px]"
+                    className="bg-ps-surface border border-ps-active rounded px-1.5 py-0.5 text-[11px] text-ps-text outline-none w-full min-w-0"
                   />
                 ) : (
                   <span
@@ -299,65 +293,64 @@ export const LayerPanel: React.FC = () => {
                       handleStartRename(layer);
                     }}
                     title="Double-click to rename"
-                    className="font-medium text-[11px] truncate max-w-[100px] hover:text-white select-none cursor-text py-0.5"
+                    className={`text-[11px] truncate cursor-text ${
+                      isPrimaryActive ? 'font-semibold' : 'font-normal'
+                    } ${!layer.visible ? 'opacity-50' : ''}`}
                   >
                     {layer.name}
                   </span>
                 )}
               </div>
 
-              {/* Right Side: Blend Mode Badge, Lock & Procreate Circular Visibility Checkbox */}
-              <div className="flex items-center space-x-2 flex-shrink-0">
-                {/* Lock Toggle */}
+              <div className="flex items-center gap-1 flex-shrink-0 pl-1">
+                {layer.blend_mode !== 'normal' && (
+                  <span
+                    title={`Blend Mode: ${layer.blend_mode}`}
+                    className="px-1 h-4 rounded-[3px] font-mono text-[9px] font-semibold flex items-center justify-center bg-ps-surface text-ps-muted border border-ps-border"
+                  >
+                    {BLEND_MODE_ABBR[layer.blend_mode] || 'N'}
+                  </span>
+                )}
+
                 <Tooltip content={layer.locked ? 'Unlock Layer' : 'Lock Layer'} position="left">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleLayerLock(layer.id);
+                      void toggleLayerLock(layer.id);
                     }}
-                    className={`p-1 rounded-lg transition-all active:scale-90 ${
+                    className={`p-1 rounded transition-colors ${
                       layer.locked
-                        ? 'text-amber-400 bg-amber-500/15 border border-amber-500/30'
-                        : 'text-zinc-500 opacity-40 hover:opacity-100 hover:text-zinc-200 hover:bg-white/5'
+                        ? 'text-amber-500'
+                        : 'text-ps-dim opacity-0 group-hover:opacity-100 hover:text-ps-text'
                     }`}
                   >
-                    {layer.locked ? <Lock size={12} /> : <Unlock size={12} />}
+                    {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
                   </button>
                 </Tooltip>
 
-                {/* Procreate Blend Mode Squircle Badge (e.g. N, M, S) */}
-                <span
-                  title={`Blend Mode: ${layer.blend_mode}`}
-                  className="w-5 h-5 rounded-lg font-mono font-bold text-[10px] flex items-center justify-center bg-white/10 text-zinc-300 border border-white/10 shadow-xs"
-                >
-                  {getBlendModeAbbr(layer.blend_mode)}
-                </span>
-
-                {/* Procreate Circular Visibility Checkbox */}
                 <Tooltip content={layer.visible ? 'Hide Layer' : 'Show Layer'} position="left">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleLayerVisibility(layer.id);
+                      void toggleLayerVisibility(layer.id);
                     }}
-                    className={`w-5 h-5 rounded-full border transition-all flex items-center justify-center active:scale-90 ${
+                    className={`p-1 rounded transition-colors ${
                       layer.visible
-                        ? 'bg-blue-600 border-blue-400 text-white shadow-[0_0_8px_rgba(37,99,235,0.4)]'
-                        : 'border-white/20 bg-transparent text-transparent hover:border-white/40'
+                        ? 'text-ps-muted hover:text-ps-text'
+                        : 'text-ps-dim opacity-60 hover:opacity-100'
                     }`}
                   >
-                    <Check size={11} strokeWidth={3} />
+                    {layer.visible ? <Eye size={12} /> : <EyeOff size={12} />}
                   </button>
                 </Tooltip>
               </div>
-            </Reorder.Item>
+            </div>
           );
         })}
-      </Reorder.Group>
+      </div>
 
-      {/* Context Menu */}
       {contextMenu && (
         <LayerContextMenu
           x={contextMenu.x}

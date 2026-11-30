@@ -1,81 +1,82 @@
 import React from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
-import { History, Undo, Redo } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { Undo, Redo } from 'lucide-react';
 
 export const HistoryPanel: React.FC = () => {
-  const { history, historyIndex, triggerUndo, triggerRedo, jumpToHistoryIndex } =
-    useDocumentStore();
+  const { history, historyIndex, triggerUndo, triggerRedo, jumpToHistoryIndex } = useDocumentStore(
+    useShallow((s) => ({
+      history: s.history,
+      historyIndex: s.historyIndex,
+      triggerUndo: s.triggerUndo,
+      triggerRedo: s.triggerRedo,
+      jumpToHistoryIndex: s.jumpToHistoryIndex,
+    }))
+  );
 
   const canUndo = historyIndex > 0;
   const canRedo = historyIndex < history.length - 1;
 
   return (
-    <div className="flex flex-col h-48 bg-transparent text-xs select-none">
-      <div className="h-8 px-3 bg-white/[0.03] border-b border-white/[0.08] flex items-center justify-between font-semibold text-zinc-400">
-        <div className="flex items-center space-x-1.5">
-          <History size={13} className="text-blue-400" />
-          <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-300">
-            State History
-          </span>
-        </div>
-        <div className="flex items-center space-x-1">
+    <div className="flex flex-col h-44 bg-transparent text-xs select-none">
+      <div className="h-7 px-2.5 bg-ps-bg/60 border-b border-ps-border flex items-center justify-between text-ps-muted">
+        <span className="text-[10px] font-mono">
+          {history.length > 0 ? `${historyIndex + 1} / ${history.length}` : '0 states'}
+        </span>
+        <div className="flex items-center gap-0.5">
           <button
+            type="button"
             disabled={!canUndo}
-            onClick={() => triggerUndo()}
-            className="p-1 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 rounded-lg hover:bg-white/10 transition-all active:scale-90 cursor-pointer disabled:cursor-not-allowed"
-            title="Step Backward"
+            onClick={() => void triggerUndo()}
+            className="p-1 text-ps-muted hover:text-ps-text disabled:opacity-30 rounded hover:bg-ps-hover transition-colors cursor-pointer disabled:cursor-not-allowed"
+            title="Undo"
           >
-            <Undo size={13} />
+            <Undo size={12} />
           </button>
           <button
+            type="button"
             disabled={!canRedo}
-            onClick={() => triggerRedo()}
-            className="p-1 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 rounded-lg hover:bg-white/10 transition-all active:scale-90 cursor-pointer disabled:cursor-not-allowed"
-            title="Step Forward"
+            onClick={() => void triggerRedo()}
+            className="p-1 text-ps-muted hover:text-ps-text disabled:opacity-30 rounded hover:bg-ps-hover transition-colors cursor-pointer disabled:cursor-not-allowed"
+            title="Redo"
           >
-            <Redo size={13} />
+            <Redo size={12} />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2 space-y-1 no-scrollbar">
+      <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
         {history.length === 0 ? (
-          <div className="text-zinc-500 text-center py-6 text-[11px] italic">
-            No history recorded yet
-          </div>
+          <div className="text-ps-dim text-center py-5 text-[11px]">No history states</div>
         ) : (
           history.map((action, idx) => {
             const isActive = idx === historyIndex;
             const isFuture = idx > historyIndex;
 
             return (
-              <div
-                key={action.id}
-                onClick={() => jumpToHistoryIndex(idx)}
-                className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl cursor-pointer text-[11px] transition-all ${
+              <button
+                type="button"
+                key={`${action.id}-${idx}`}
+                onClick={() => void jumpToHistoryIndex(idx)}
+                className={`w-full flex items-center justify-between px-2 py-1 rounded-[4px] text-left text-[11px] transition-colors ${
                   isActive
-                    ? 'bg-blue-600/20 border border-blue-500/50 text-white font-semibold shadow-sm'
+                    ? 'bg-ps-active text-white font-medium'
                     : isFuture
-                      ? 'text-zinc-600 hover:bg-white/[0.03] hover:text-zinc-400 opacity-60 border border-transparent'
-                      : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white border border-transparent'
+                      ? 'text-ps-dim hover:bg-ps-hover opacity-65'
+                      : 'text-ps-text hover:bg-ps-hover'
                 }`}
               >
-                <div className="flex items-center space-x-2 truncate">
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isActive
-                        ? 'bg-blue-400 shadow-[0_0_6px_rgba(96,165,250,0.8)]'
-                        : isFuture
-                          ? 'bg-zinc-700'
-                          : 'bg-zinc-500'
-                    }`}
-                  />
-                  <span className={`truncate ${isFuture ? 'line-through' : ''}`}>
-                    {action.description}
-                  </span>
-                </div>
-                <span className="text-[9px] text-zinc-500 font-mono ml-2">#{idx + 1}</span>
-              </div>
+                <span className={`truncate ${isFuture ? 'line-through' : ''}`}>
+                  {action.description}
+                </span>
+                <span
+                  className={`text-[9px] font-mono ml-2 flex-shrink-0 ${
+                    isActive ? 'text-white/80' : 'text-ps-dim'
+                  }`}
+                >
+                  #{idx + 1}
+                </span>
+              </button>
             );
           })
         )}

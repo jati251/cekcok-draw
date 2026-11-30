@@ -318,18 +318,18 @@ export const createLayerSlice: StoreSlice<LayerSlice> = (set, get) => ({
       toast.warning('Cannot Clear', `'${target.name}' is locked.`);
       return;
     }
-    const canvas = document.getElementById(`layer-canvas-${id}`) as HTMLCanvasElement | null;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      if (ctx) ctx.clearRect(0, 0, currentDoc.width, currentDoc.height);
-    }
     try {
       const doc = await bridge.clearLayer(id);
+      const canvas = document.getElementById(`layer-canvas-${id}`) as HTMLCanvasElement | null;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, currentDoc.width, currentDoc.height);
+      }
       const history = await bridge.getHistory();
       set({
         doc,
         history,
-        historyIndex: history.length - 1,
+        historyIndex: Math.max(0, history.length - 1),
         isDirty: true,
         canvasRevision: get().canvasRevision + 1,
       });

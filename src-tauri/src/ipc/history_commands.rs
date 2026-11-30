@@ -107,7 +107,7 @@ pub(crate) fn pack_doc_with_layers_delta(
     old_doc: Option<&Document>,
 ) -> tauri::ipc::Response {
     let doc_info = doc.get_info();
-    let history_list = history.get_history_list();
+    let (history_list, history_index) = history.get_full_history();
     let w = doc.width;
     let h = doc.height;
     let layer_pixel_bytes = (w as usize) * (h as usize) * 4;
@@ -134,6 +134,7 @@ pub(crate) fn pack_doc_with_layers_delta(
     let header = serde_json::json!({
         "doc": doc_info,
         "history": history_list,
+        "historyIndex": history_index,
         "layers": layer_entries,
     });
     let header_bytes = serde_json::to_vec(&header).unwrap_or_default();

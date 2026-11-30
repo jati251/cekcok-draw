@@ -10,7 +10,7 @@ export interface UseCanvasInteractionsProps {
   startPanning: (x: number, y: number) => void;
   screenToCanvas: (x: number, y: number) => { x: number; y: number };
   startMove: (pos: { x: number; y: number }) => void;
-  setZoom: React.Dispatch<React.SetStateAction<number>>;
+  zoomAtPoint: (clientX: number, clientY: number, factor: number) => void;
   sampleColorAt: (pos: { x: number; y: number }) => void;
   handlePaintBucket: (pos: { x: number; y: number }) => void;
   setActiveTextNode: (
@@ -39,7 +39,6 @@ export interface UseCanvasInteractionsProps {
     pt3?: BrushPoint | null
   ) => void;
   setCursorPos: (pos: { x: number; y: number }) => void;
-  setMouseClientPos: (pos: { clientX: number; clientY: number }) => void;
   moveDrag: { start: { x: number; y: number }; current: { x: number; y: number } } | null;
   updateMove: (pos: { x: number; y: number }) => void;
   gradientDrag: { start: { x: number; y: number }; current: { x: number; y: number } } | null;

@@ -16,19 +16,20 @@ export const ColorSliders: React.FC<Props> = ({ activeColor, onChangeColor }) =>
   };
 
   return (
-    <div className="space-y-2 text-[10px] py-1">
+    <div className="space-y-2 text-[11px] py-1">
       {(['R', 'G', 'B'] as const).map((channel, i) => (
-        <div key={channel} className="flex items-center space-x-2">
-          <span className="text-zinc-400 font-mono w-3 font-semibold">{channel}</span>
+        <div key={channel} className="flex items-center gap-2">
+          <span className="text-ps-muted font-mono w-3 font-semibold">{channel}</span>
           <input
             type="range"
             min="0"
             max="255"
             value={rgba[i]}
             onChange={(e) => handleRgbChange(i, Number(e.target.value))}
-            className="flex-1 accent-blue-500 cursor-pointer h-1.5 bg-zinc-700 rounded appearance-none"
+            className="flex-1"
+            aria-label={`${channel} channel`}
           />
-          <span className="font-mono text-zinc-300 w-7 text-right">{rgba[i]}</span>
+          <span className="font-mono text-ps-text w-7 text-right">{rgba[i]}</span>
         </div>
       ))}
     </div>

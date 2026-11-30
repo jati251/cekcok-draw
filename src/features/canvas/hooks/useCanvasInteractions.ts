@@ -1,10 +1,24 @@
-import { BrushPoint } from '@/types';
+import { BrushPoint, ToolType } from '@/types';
 import { extractPointerDetails } from '@/features/canvas/utils/tablet';
 import { toast } from '@/stores/toastStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useDocumentStore } from '@/stores/documentStore';
 import { handleCanvasTextInteraction } from '@/features/canvas/utils/canvasTextSelection';
 import { UseCanvasInteractionsProps } from '@/features/canvas/types/interactionTypes';
+
+const MODIFYING_TOOLS = new Set<ToolType>([
+  'brush',
+  'eraser',
+  'dodge',
+  'burn',
+  'smudge',
+  'blur',
+  'paint_bucket',
+  'gradient',
+  'move',
+]);
+
+const STROKE_TOOLS = new Set<ToolType>(['brush', 'eraser', 'dodge', 'burn', 'smudge', 'blur']);
 
 export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
   const {
@@ -16,7 +30,7 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
     startPanning,
     screenToCanvas,
     startMove,
-    setZoom,
+    zoomAtPoint,
     sampleColorAt,
     handlePaintBucket,
     setActiveTextNode,
@@ -34,7 +48,6 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
     processSmoothPoint,
     drawStrokeSegment,
     setCursorPos,
-    setMouseClientPos,
     moveDrag,
     updateMove,
     gradientDrag,
@@ -48,50 +61,39 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
   } = props;
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (useDocumentStore.getState().isLoading) return;
-    if (!doc) return;
+    if (useDocumentStore.getState().isLoading || !doc) return;
     setContextMenuPos(null);
 
-    // Right-click opens Photoshop Context Menu instead of drawing
     if (e.button === 2) return;
 
     const { point: rawPointData, telemetry } = extractPointerDetails(e);
     setTabletTelemetry(telemetry);
 
-    // Stylus Physical Eraser Tip Auto-Switching
+    // Resolve effective tool immediately so stylus physical eraser works on the very first stroke
+    let effectiveTool: ToolType = activeTool;
     if (telemetry.isEraser && activeTool !== 'eraser') {
       previousToolBeforeEraserRef.current = activeTool;
       setActiveTool('eraser');
+      effectiveTool = 'eraser';
     }
 
-    if (activeTool !== 'text') {
+    if (effectiveTool !== 'text') {
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
-        // ignore
+        // ignore capture errors
       }
     }
 
-    if (e.button === 1 || activeTool === 'hand' || e.buttons === 4) {
+    if (e.button === 1 || effectiveTool === 'hand' || e.buttons === 4) {
       startPanning(e.clientX, e.clientY);
       return;
     }
 
     const pos = screenToCanvas(e.clientX, e.clientY);
-
     const activeLayer = doc.layers.find((l) => l.id === doc.active_layer_id);
-    const isModifying = [
-      'brush',
-      'eraser',
-      'dodge',
-      'burn',
-      'smudge',
-      'blur',
-      'paint_bucket',
-      'gradient',
-      'move',
-    ].includes(activeTool);
-    if (isModifying && activeLayer) {
+
+    if (MODIFYING_TOOLS.has(effectiveTool) && activeLayer) {
       if (activeLayer.locked) {
         toast.warning('Layer Locked', 'Unlock the layer to edit.');
         return;
@@ -102,52 +104,51 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
       }
     }
 
-    if (activeTool === 'move') {
+    if (effectiveTool === 'move') {
       startMove(pos);
       return;
     }
 
-    if (activeTool === 'zoom') {
-      const factor = e.altKey ? 0.7 : 1.4;
-      setZoom((z) => (e.altKey ? Math.max(0.05, z * factor) : Math.min(32, z * factor)));
+    if (effectiveTool === 'zoom') {
+      zoomAtPoint(e.clientX, e.clientY, e.altKey ? 1 / 1.4 : 1.4);
       return;
     }
 
-    if (activeTool === 'eyedropper') {
+    if (effectiveTool === 'eyedropper') {
       sampleColorAt(pos);
       return;
     }
 
-    if (activeTool === 'paint_bucket') {
+    if (effectiveTool === 'paint_bucket') {
       handlePaintBucket(pos);
       return;
     }
 
-    if (activeTool === 'text') {
+    if (effectiveTool === 'text') {
       handleCanvasTextInteraction(pos, doc, setActiveTextNode);
       return;
     }
 
-    if (activeTool === 'gradient') {
+    if (effectiveTool === 'gradient') {
       gradientStartRef.current = { x: pos.x, y: pos.y };
       setGradientDrag({ start: pos, current: pos });
       return;
     }
 
-    if (activeTool === 'shape') {
+    if (effectiveTool === 'shape') {
       shapeStartRef.current = { x: pos.x, y: pos.y };
       setShapeDrag({ start: pos, current: pos });
       return;
     }
 
-    if (activeTool === 'selection') {
+    if (effectiveTool === 'selection') {
       selectionStartRef.current = { x: pos.x, y: pos.y };
       selectionDragRef.current = { x: pos.x, y: pos.y, width: 0, height: 0, active: true };
       useEditorStore.getState().setSelection(null);
       return;
     }
 
-    if (activeTool === 'lasso') {
+    if (effectiveTool === 'lasso') {
       selectionDragRef.current = {
         x: pos.x,
         y: pos.y,
@@ -160,8 +161,8 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
       return;
     }
 
-    if (['brush', 'eraser', 'dodge', 'burn', 'smudge', 'blur'].includes(activeTool)) {
-      const rawBrushPoint: BrushPoint = {
+    if (STROKE_TOOLS.has(effectiveTool)) {
+      startStroke({
         x: pos.x,
         y: pos.y,
         pressure: rawPointData.pressure,
@@ -169,8 +170,7 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
         tiltY: rawPointData.tiltY,
         twist: rawPointData.twist,
         pointerType: rawPointData.pointerType,
-      };
-      startStroke(rawBrushPoint);
+      });
     }
   };
 
@@ -200,16 +200,14 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
 
         if (e.shiftKey && strokePointsRef.current.length > 0) {
           const originPt = strokePointsRef.current[0];
-          const dx = Math.abs(subCanvasPos.x - originPt.x);
-          const dy = Math.abs(subCanvasPos.y - originPt.y);
-          if (dx > dy) {
+          if (Math.abs(subCanvasPos.x - originPt.x) > Math.abs(subCanvasPos.y - originPt.y)) {
             subCanvasPos.y = originPt.y;
           } else {
             subCanvasPos.x = originPt.x;
           }
         }
 
-        const rawSubPt: BrushPoint = {
+        const smoothed = processSmoothPoint({
           x: subCanvasPos.x,
           y: subCanvasPos.y,
           pressure: subDetails.point.pressure,
@@ -217,8 +215,7 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
           tiltY: subDetails.point.tiltY,
           twist: subDetails.point.twist,
           pointerType: subDetails.point.pointerType,
-        };
-        const smoothed = processSmoothPoint(rawSubPt);
+        });
 
         if (lastPt) {
           const len = strokePointsRef.current.length;
@@ -236,7 +233,6 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
 
     const pos = screenToCanvas(e.clientX, e.clientY);
     setCursorPos({ x: Math.round(pos.x), y: Math.round(pos.y) });
-    setMouseClientPos({ clientX: e.clientX, clientY: e.clientY });
 
     if (activeTool === 'move' && moveDrag) {
       updateMove(pos);
@@ -276,19 +272,16 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
       return;
     }
 
-    if (activeTool === 'lasso' && selectionDragRef.current && selectionDragRef.current.path) {
+    if (activeTool === 'lasso' && selectionDragRef.current?.path) {
       selectionDragRef.current.path.push({ x: pos.x, y: pos.y });
       const pathEl = document.getElementById('fast-lasso-path');
       const pathEl2 = document.getElementById('fast-lasso-path-2');
       if (pathEl && pathEl2) {
-        const str = selectionDragRef.current.path
-          .map((p: { x: number; y: number }) => `${p.x},${p.y}`)
-          .join(' ');
+        const str = selectionDragRef.current.path.map((p) => `${p.x},${p.y}`).join(' ');
         pathEl.setAttribute('points', str);
         pathEl2.setAttribute('points', str);
         pathEl.parentElement!.style.display = 'block';
       }
-      return;
     }
   };
 
@@ -341,28 +334,26 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
       return;
     }
 
-    if (activeTool === 'lasso' && selectionDragRef.current && selectionDragRef.current.path) {
+    if (activeTool === 'lasso' && selectionDragRef.current?.path) {
       const svgEl = document.getElementById('fast-lasso-svg');
       if (svgEl) svgEl.style.display = 'none';
 
       const finalSel = selectionDragRef.current;
-      if (finalSel.path?.length) {
+      if (finalSel.path && finalSel.path.length > 5) {
         let minX = Infinity,
           minY = Infinity,
           maxX = -Infinity,
           maxY = -Infinity;
         for (const point of finalSel.path) {
-          minX = Math.min(minX, point.x);
-          minY = Math.min(minY, point.y);
-          maxX = Math.max(maxX, point.x);
-          maxY = Math.max(maxY, point.y);
+          if (point.x < minX) minX = point.x;
+          if (point.y < minY) minY = point.y;
+          if (point.x > maxX) maxX = point.x;
+          if (point.y > maxY) maxY = point.y;
         }
         finalSel.x = minX;
         finalSel.y = minY;
         finalSel.width = maxX - minX;
         finalSel.height = maxY - minY;
-      }
-      if (finalSel.path && finalSel.path.length > 5) {
         useEditorStore.getState().setSelection(finalSel);
       }
       selectionDragRef.current = null;
@@ -377,12 +368,13 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
         const lastPt = points[points.length - 1];
         if (e.shiftKey) {
           const origin = points[0];
-          if (Math.abs(finalCanvasPos.x - origin.x) > Math.abs(finalCanvasPos.y - origin.y))
+          if (Math.abs(finalCanvasPos.x - origin.x) > Math.abs(finalCanvasPos.y - origin.y)) {
             finalCanvasPos.y = origin.y;
-          else finalCanvasPos.x = origin.x;
+          } else {
+            finalCanvasPos.x = origin.x;
+          }
         }
-        const distToEnd = Math.hypot(finalCanvasPos.x - lastPt.x, finalCanvasPos.y - lastPt.y);
-        if (distToEnd > 1.5) {
+        if (Math.hypot(finalCanvasPos.x - lastPt.x, finalCanvasPos.y - lastPt.y) > 1.5) {
           const finalPt: BrushPoint = {
             ...lastPt,
             x: finalCanvasPos.x,
@@ -390,8 +382,7 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
             pressure: lastPt.pointerType === 'pen' ? 0 : lastPt.pressure,
           };
           const len = points.length;
-          const pPrev2 = len >= 2 ? points[len - 2] : null;
-          drawStrokeSegment(lastPt, finalPt, pPrev2);
+          drawStrokeSegment(lastPt, finalPt, len >= 2 ? points[len - 2] : null);
           points.push(finalPt);
         }
       }

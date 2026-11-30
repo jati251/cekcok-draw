@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useDocumentStore } from '@/stores/documentStore';
 import { Check, X } from 'lucide-react';
 import * as bridge from '@/services/tauriBridge';
@@ -13,8 +14,26 @@ export const TextLayerOverlay: React.FC = () => {
     primaryColor,
     zoom,
     setTextLayerData,
-  } = useEditorStore();
-  const { doc, bumpCanvasRevision, addNewLayer, clearLayer, renameLayer } = useDocumentStore();
+  } = useEditorStore(
+    useShallow((s) => ({
+      activeTool: s.activeTool,
+      activeTextNode: s.activeTextNode,
+      setActiveTextNode: s.setActiveTextNode,
+      textSettings: s.textSettings,
+      primaryColor: s.primaryColor,
+      zoom: s.zoom,
+      setTextLayerData: s.setTextLayerData,
+    }))
+  );
+  const { doc, bumpCanvasRevision, addNewLayer, clearLayer, renameLayer } = useDocumentStore(
+    useShallow((s) => ({
+      doc: s.doc,
+      bumpCanvasRevision: s.bumpCanvasRevision,
+      addNewLayer: s.addNewLayer,
+      clearLayer: s.clearLayer,
+      renameLayer: s.renameLayer,
+    }))
+  );
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -23,7 +42,6 @@ export const TextLayerOverlay: React.FC = () => {
     }
   }, [activeTextNode, activeTool]);
 
-  // Only render overlay when in text tool and node is open
   if (!activeTextNode || !doc || activeTool !== 'text') return null;
 
   const invZoom = 1 / zoom;
@@ -42,25 +60,22 @@ export const TextLayerOverlay: React.FC = () => {
     const existingLayer = targetLayerId ? doc.layers.find((l) => l.id === targetLayerId) : null;
 
     if (!existingLayer) {
-      // Check if current active layer is already an empty text layer
       const activeLayer = doc.layers.find((l) => l.id === doc.active_layer_id);
       const isCurrentLayerText =
         activeLayer && (activeLayer.layer_type === 'text' || activeLayer.name.startsWith('Text'));
 
       if (isCurrentLayerText && activeLayer) {
         targetLayerId = activeLayer.id;
-        renameLayer(targetLayerId, layerName);
+        void renameLayer(targetLayerId, layerName);
         await clearLayer(targetLayerId);
       } else {
-        // Photoshop behavior: Automatically spawn a new dedicated Text Layer!
         await addNewLayer(layerName, 'text');
         const updatedDoc = useDocumentStore.getState().doc;
         targetLayerId =
           updatedDoc?.active_layer_id || updatedDoc?.layers[updatedDoc.layers.length - 1]?.id;
       }
     } else if (targetLayerId) {
-      // Re-editing existing text layer
-      renameLayer(targetLayerId, layerName);
+      void renameLayer(targetLayerId, layerName);
       await clearLayer(targetLayerId);
     }
 
@@ -69,7 +84,6 @@ export const TextLayerOverlay: React.FC = () => {
       return;
     }
 
-    // Save text metadata for re-editability
     setTextLayerData(targetLayerId, {
       text: activeTextNode.text,
       x: activeTextNode.x,
@@ -81,7 +95,6 @@ export const TextLayerOverlay: React.FC = () => {
       align: textSettings.align,
     });
 
-    // Render text to offscreen canvas
     const offscreen = document.createElement('canvas');
     offscreen.width = doc.width;
     offscreen.height = doc.height;
@@ -104,13 +117,10 @@ export const TextLayerOverlay: React.FC = () => {
       const height = Math.ceil(lineHeight * lines.length);
       ctx.restore();
 
-      // Compute bounding box
       let minX = activeTextNode.x;
-      if (textSettings.align === 'center') {
-        minX = activeTextNode.x - maxWidth / 2;
-      } else if (textSettings.align === 'right') {
-        minX = activeTextNode.x - maxWidth;
-      }
+      if (textSettings.align === 'center') minX = activeTextNode.x - maxWidth / 2;
+      else if (textSettings.align === 'right') minX = activeTextNode.x - maxWidth;
+
       const x = Math.max(0, Math.floor(minX - 8));
       const y = Math.max(0, Math.floor(activeTextNode.y - 8));
       const width = Math.min(doc.width - x, maxWidth + 16);
@@ -118,22 +128,26 @@ export const TextLayerOverlay: React.FC = () => {
 
       if (width > 0 && clippedHeight > 0) {
         const pixels = ctx.getImageData(x, y, width, clippedHeight);
-        await bridge.writeLayerPixels(x, y, width, clippedHeight, pixels.data, targetLayerId);
+        await bridge.writeLayerPixels(
+          x,
+          y,
+          width,
+          clippedHeight,
+          pixels.data,
+          targetLayerId,
+          'Text Layer'
+        );
         await useDocumentStore.getState().refreshHistory();
       }
 
-      // Sync DOM canvas
       const domCanvas = document.getElementById(
         `layer-canvas-${targetLayerId}`
       ) as HTMLCanvasElement | null;
-      if (domCanvas) {
-        const domCtx = domCanvas.getContext('2d');
-        if (domCtx) {
-          domCtx.clearRect(0, 0, domCanvas.width, domCanvas.height);
-          domCtx.drawImage(offscreen, 0, 0);
-        }
+      const domCtx = domCanvas?.getContext('2d');
+      if (domCanvas && domCtx) {
+        domCtx.clearRect(0, 0, domCanvas.width, domCanvas.height);
+        domCtx.drawImage(offscreen, 0, 0);
       }
-
       bumpCanvasRevision();
     }
 
@@ -142,10 +156,7 @@ export const TextLayerOverlay: React.FC = () => {
 
   return (
     <div
-      style={{
-        left: `${activeTextNode.x}px`,
-        top: `${activeTextNode.y}px`,
-      }}
+      style={{ left: `${activeTextNode.x}px`, top: `${activeTextNode.y}px` }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       className="absolute z-50 pointer-events-auto flex flex-col items-start"
@@ -159,12 +170,12 @@ export const TextLayerOverlay: React.FC = () => {
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
-            commitTextToCanvas();
+            void commitTextToCanvas();
           } else if (e.key === 'Escape') {
             setActiveTextNode(null);
           }
         }}
-        placeholder="Type text here..."
+        placeholder="Type text..."
         style={{
           fontFamily: textSettings.fontFamily,
           fontSize: `${textSettings.fontSize}px`,
@@ -175,35 +186,33 @@ export const TextLayerOverlay: React.FC = () => {
           minHeight: `${Math.max(48, 48 * invZoom)}px`,
           borderWidth: `${Math.max(1.5, 2 * invZoom)}px`,
         }}
-        className="bg-black/60 border-blue-500 border-dashed rounded p-1.5 outline-none resize-both shadow-2xl text-white cursor-text block"
+        className="bg-black/45 border-ps-active border-dashed rounded p-1.5 outline-none resize-both shadow-popover cursor-text block"
       />
 
-      {/* Floating Action Controls - Counter-scaled to stay constant screen size */}
       <div
-        style={{
-          transform: `scale(${invZoom})`,
-          transformOrigin: 'top left',
-        }}
-        className="flex items-center space-x-1.5 mt-1 bg-zinc-900/95 border border-zinc-700 px-2 py-1 rounded shadow-xl text-zinc-300"
+        style={{ transform: `scale(${invZoom})`, transformOrigin: 'top left' }}
+        className="flex items-center gap-1.5 mt-1 bg-ps-surface border border-ps-border px-2 py-1 rounded-md shadow-popover text-ps-text"
       >
         <button
-          onClick={commitTextToCanvas}
-          className="flex items-center space-x-1 bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold px-2 py-0.5 rounded transition-colors"
-          title="Commit Text to Layer (Enter)"
+          type="button"
+          onClick={() => void commitTextToCanvas()}
+          className="flex items-center gap-1 bg-ps-active hover:bg-ps-active-hover text-white text-[11px] font-medium px-2 py-0.5 rounded transition-colors"
+          title="Commit Text (Enter)"
         >
           <Check size={12} />
           <span>Done</span>
         </button>
         <button
+          type="button"
           onClick={() => setActiveTextNode(null)}
-          className="flex items-center space-x-1 bg-zinc-700 hover:bg-zinc-600 text-zinc-200 text-[11px] px-2 py-0.5 rounded transition-colors"
+          className="flex items-center gap-1 bg-ps-panel hover:bg-ps-hover border border-ps-border text-ps-text text-[11px] px-2 py-0.5 rounded transition-colors"
           title="Cancel (Esc)"
         >
           <X size={12} />
           <span>Cancel</span>
         </button>
-        <span className="text-[10px] text-zinc-400 font-mono ml-1 whitespace-nowrap">
-          Enter = Done | Shift+Enter = Line
+        <span className="text-[10px] text-ps-muted font-mono ml-1 whitespace-nowrap">
+          Enter: Commit · Shift+Enter: Line
         </span>
       </div>
     </div>

@@ -22,10 +22,10 @@ export const AdjustmentSlider: React.FC<AdjustmentSliderProps> = ({
   title,
 }) => {
   return (
-    <div className="p-2.5 bg-ps-surface/60 rounded-lg border border-ps-border/50 space-y-2">
+    <div className="space-y-1">
       <div className="flex justify-between items-center text-[11px]">
-        <span className="text-zinc-300 font-medium">{label}</span>
-        <span className="font-mono text-blue-400 font-bold">
+        <span className="text-ps-muted font-medium">{label}</span>
+        <span className="font-mono text-ps-text font-medium">
           {value}
           {unit}
         </span>
@@ -37,7 +37,7 @@ export const AdjustmentSlider: React.FC<AdjustmentSliderProps> = ({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full cursor-pointer"
+        className="w-full"
         title={title}
       />
     </div>

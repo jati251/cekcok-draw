@@ -1,151 +1,126 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { BookOpen, X, Keyboard, Layers, Zap } from 'lucide-react';
-import { useModalDismiss } from '@/hooks';
+import { NativeDialog } from '@/components/ui/NativeDialog';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const HelpDialog: React.FC<Props> = ({ isOpen, onClose }) => {
-  const { handleBackdropClick, handleMouseDown } = useModalDismiss({ isOpen, onClose });
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPod|iPad/.test(navigator.userAgent);
+const MOD = isMac ? '⌘' : 'Ctrl+';
 
-  if (!isOpen) return null;
+export const HelpDialog: React.FC<Props> = ({ isOpen, onClose }) => {
+  const titleId = useId();
 
   return (
-    <div
-      onMouseDown={handleMouseDown}
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md select-none animate-in fade-in duration-150"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="w-[640px] max-h-[85vh] overflow-hidden bg-ps-panel/95 backdrop-blur-xl border border-ps-border rounded-xl shadow-studio flex flex-col"
-      >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-ps-border/50 flex items-center justify-between">
-          <div className="flex items-center space-x-2 text-zinc-100">
-            <BookOpen size={20} className="text-blue-400" />
-            <h2 className="text-lg font-bold">Help & Documentation</h2>
-          </div>
+    <NativeDialog isOpen={isOpen} onClose={onClose} labelledBy={titleId}>
+      <div className="w-[600px] max-w-[94vw] max-h-[84vh] overflow-hidden bg-ps-panel border border-ps-border rounded-lg shadow-studio flex flex-col text-ps-text">
+        <div className="h-10 px-4 bg-ps-header border-b border-ps-border flex items-center justify-between flex-shrink-0">
+          <h1 id={titleId} className="flex items-center gap-2 text-[12px] font-semibold">
+            <BookOpen size={14} className="text-ps-active" />
+            <span>Help & Keyboard Reference</span>
+          </h1>
           <button
+            type="button"
+            aria-label="Close help dialog"
             onClick={onClose}
-            className="text-zinc-400 hover:text-zinc-100 p-1 rounded transition-colors"
+            className="text-ps-muted hover:text-ps-text p-1 rounded hover:bg-ps-hover transition-colors"
           >
-            <X size={20} />
+            <X size={14} />
           </button>
         </div>
 
-        {/* Content */}
-        <div className="p-6 overflow-y-auto space-y-8 text-sm text-zinc-300">
-          <section className="space-y-3">
-            <h3 className="text-zinc-100 font-semibold flex items-center text-base">
-              <Zap size={16} className="text-yellow-400 mr-2" />
-              Core Architecture
-            </h3>
-            <p>
-              CekcokDraw uses a GPU-accelerated sparse tile grid engine built in Rust. Instead of
-              allocating huge RAM for the entire canvas, the app only allocates 512x512 memory
-              chunks where you actually paint.
-            </p>
-            <p>
-              Our Copy-on-Write (CoW) history system means you can have hundreds of history steps
-              without consuming excessive RAM. Each history step shares memory with the previous
-              ones!
+        <div className="p-5 overflow-y-auto space-y-5 text-[12px] text-ps-muted">
+          <section className="space-y-1.5">
+            <h2 className="text-ps-text font-semibold flex items-center gap-1.5 text-[13px]">
+              <Zap size={14} className="text-amber-500" />
+              <span>Sparse Tile Engine</span>
+            </h2>
+            <p className="leading-relaxed">
+              CekcokDraw stores pixel layers in 512×512 sparse tiles with Copy-on-Write (CoW)
+              history, allocating memory only for painted regions and sharing unchanged tiles across
+              undo/redo snapshots.
             </p>
           </section>
 
-          <section className="space-y-3">
-            <h3 className="text-zinc-100 font-semibold flex items-center text-base">
-              <Layers size={16} className="text-blue-400 mr-2" />
-              Tools & Features
-            </h3>
-            <ul className="list-disc pl-5 space-y-2 text-zinc-400">
+          <section className="space-y-1.5">
+            <h2 className="text-ps-text font-semibold flex items-center gap-1.5 text-[13px]">
+              <Layers size={14} className="text-ps-active" />
+              <span>Pro Studio Tips</span>
+            </h2>
+            <ul className="list-disc pl-5 space-y-1 leading-relaxed">
               <li>
-                <strong className="text-zinc-200">Blur & Smudge:</strong> Powered by sub-pixel
-                sampling and continuous spline interpolation to remove stepping artifacts.
+                Press <kbd className="font-mono text-ps-text">{MOD}K</kbd> anytime to open the
+                Command Palette for instant access to tools, filters, and layer actions.
               </li>
               <li>
-                <strong className="text-zinc-200">Shape Tool:</strong> Rasterized natively on the
-                backend GPU pipeline.
+                Hold <kbd className="font-mono text-ps-text">Space</kbd> to pan, use{' '}
+                <kbd className="font-mono text-ps-text">{MOD}+Scroll</kbd> for cursor-anchored zoom,
+                and <kbd className="font-mono text-ps-text">Shift+F</kbd> to mirror-preview your
+                canvas.
               </li>
               <li>
-                <strong className="text-zinc-200">Bucket Fill:</strong> Ultra-fast Rust-based flood
-                fill with tolerance controls.
+                Enable brush <strong className="text-ps-text">Symmetry</strong> in the toolbar to
+                paint with live axis guides.
               </li>
             </ul>
           </section>
 
-          <section className="space-y-3">
-            <h3 className="text-zinc-100 font-semibold flex items-center text-base">
-              <Keyboard size={16} className="text-emerald-400 mr-2" />
-              Keyboard Shortcuts
-            </h3>
-            <div className="grid grid-cols-2 gap-4 mt-2">
-              <div className="bg-zinc-900/50 p-3 rounded-lg border border-zinc-800">
-                <h4 className="text-zinc-100 font-medium mb-2">Tools</h4>
-                <div className="space-y-1 text-xs">
-                  <div className="flex justify-between">
-                    <span>Move</span> <kbd>V</kbd>
+          <section className="space-y-2">
+            <h2 className="text-ps-text font-semibold flex items-center gap-1.5 text-[13px]">
+              <Keyboard size={14} className="text-emerald-500" />
+              <span>Essential Shortcuts</span>
+            </h2>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-ps-surface p-3 rounded-[5px] border border-ps-border space-y-1.5 text-[11px]">
+                <div className="text-ps-text font-semibold mb-1">Tools</div>
+                {[
+                  ['Move', 'V'],
+                  ['Marquee / Lasso', 'M / L'],
+                  ['Brush / Eraser', 'B / E'],
+                  ['Gradient / Bucket', 'G / ⇧G'],
+                  ['Shape / Type', 'U / T'],
+                  ['Eyedropper', 'I'],
+                  ['Crop', 'C'],
+                ].map(([label, key]) => (
+                  <div key={label} className="flex justify-between">
+                    <span>{label}</span>
+                    <kbd className="font-mono text-ps-text">{key}</kbd>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Marquee</span> <kbd>M</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Brush</span> <kbd>B</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Eraser</span> <kbd>E</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Bucket Fill</span> <kbd>G</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Text</span> <kbd>T</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Crop</span> <kbd>C</kbd>
-                  </div>
-                </div>
+                ))}
               </div>
-              <div className="bg-zinc-900/50 p-3 rounded-lg border border-zinc-800">
-                <h4 className="text-zinc-100 font-medium mb-2">Actions</h4>
-                <div className="space-y-1 text-xs">
-                  <div className="flex justify-between">
-                    <span>Undo</span> <kbd>Cmd+Z</kbd>
+              <div className="bg-ps-surface p-3 rounded-[5px] border border-ps-border space-y-1.5 text-[11px]">
+                <div className="text-ps-text font-semibold mb-1">Actions</div>
+                {[
+                  ['Command Palette', `${MOD}K`],
+                  ['Undo / Redo', `${MOD}Z / ⇧${MOD}Z`],
+                  ['Save Project', `${MOD}S`],
+                  ['New Layer', `⇧${MOD}N`],
+                  ['Free Transform', `${MOD}T`],
+                  ['Fit to Screen', `${MOD}0`],
+                  ['Deselect', `${MOD}D`],
+                ].map(([label, key]) => (
+                  <div key={label} className="flex justify-between">
+                    <span>{label}</span>
+                    <kbd className="font-mono text-ps-text">{key}</kbd>
                   </div>
-                  <div className="flex justify-between">
-                    <span>Redo</span> <kbd>Cmd+Shift+Z</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Save</span> <kbd>Cmd+S</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>New Layer</span> <kbd>Cmd+Shift+N</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Duplicate Layer</span> <kbd>Cmd+J</kbd>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Deselect</span> <kbd>Cmd+D</kbd>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           </section>
         </div>
 
-        {/* Footer */}
-        <div className="px-5 py-4 border-t border-ps-border/50 bg-zinc-900/50 flex justify-end">
+        <div className="px-4 py-2.5 border-t border-ps-border bg-ps-header flex justify-end flex-shrink-0">
           <button
+            type="button"
             onClick={onClose}
-            className="px-5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded font-medium transition-colors"
+            className="px-4 h-7 bg-ps-active hover:bg-ps-active-hover text-white rounded-[5px] text-[11px] font-medium transition-colors"
           >
-            Got it
+            Done
           </button>
         </div>
       </div>
-    </div>
+    </NativeDialog>
   );
 };

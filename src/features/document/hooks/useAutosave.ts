@@ -1,18 +1,22 @@
 import { useEffect, useRef } from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
+import { useEditorStore } from '@/stores/editorStore';
 import { saveAutosaveSnapshot } from '../utils/recovery';
 
 /**
  * Periodically records background recovery snapshots when the canvas has unsaved changes.
- * Avoids redundant work if canvasRevision has not changed or while an async render is active.
+ * Reads the user's configured interval from Preferences (editorStore.autosaveIntervalSec).
  */
-export const useAutosave = (intervalMs = 45000) => {
+export const useAutosave = (overrideIntervalMs?: number) => {
   const isDirty = useDocumentStore((s) => s.isDirty);
-  const doc = useDocumentStore((s) => s.doc);
+  const docId = useDocumentStore((s) => s.doc?.id ?? null);
+  const autosaveIntervalSec = useEditorStore((s) => s.autosaveIntervalSec);
   const lastSavedRevision = useRef<number>(-1);
 
+  const intervalMs = overrideIntervalMs ?? autosaveIntervalSec * 1000;
+
   useEffect(() => {
-    if (!doc || !isDirty) return;
+    if (!docId || !isDirty) return;
 
     const timer = setInterval(() => {
       const current = useDocumentStore.getState();
@@ -27,5 +31,5 @@ export const useAutosave = (intervalMs = 45000) => {
     }, intervalMs);
 
     return () => clearInterval(timer);
-  }, [doc, isDirty, intervalMs]);
+  }, [docId, isDirty, intervalMs]);
 };

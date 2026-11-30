@@ -4,25 +4,12 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   Grid,
   Compass,
-  Move,
-  Scan,
-  Lasso,
-  Paintbrush,
-  Eraser,
-  Flame,
-  Droplet,
-  Square,
-  Type,
-  Sun,
-  Moon,
-  Blend,
-  PaintBucket,
-  Pipette,
-  Hand,
-  ZoomIn,
-  Crop,
   Save,
   SlidersHorizontal,
+  FlipHorizontal2,
+  Command,
+  Download,
+  HelpCircle,
 } from 'lucide-react';
 import { useDocumentStore } from '@/stores/documentStore';
 import { saveProjectFile } from '@/features/document/utils/project';
@@ -31,41 +18,24 @@ import { BrushOptions, BrushSecondaryOptions } from '@/features/tools/components
 import {
   EraserOptions,
   SmudgeOptions,
+  ToneToolOptions,
+  GradientOptions,
+  SelectionToolOptions,
   BucketOptions,
 } from '@/features/tools/components/MiscToolOptions';
 import { ShapeOptions } from '@/features/tools/components/ShapeOptions';
 import { TextOptions } from '@/features/tools/components/TextOptions';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { ToolIcon } from '@/components/ui/ToolIcon';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { isTauriEnvironment } from '@/services/tauriBridge';
 
-const TOOL_ICON_MAP: Record<string, React.ReactNode> = {
-  Move: <Move size={13} />,
-  Scan: <Scan size={13} />,
-  Lasso: <Lasso size={13} />,
-  Crop: <Crop size={13} />,
-  Paintbrush: <Paintbrush size={13} />,
-  Eraser: <Eraser size={13} />,
-  Flame: <Flame size={13} />,
-  Droplet: <Droplet size={13} />,
-  Square: <Square size={13} />,
-  Type: <Type size={13} />,
-  Sun: <Sun size={13} />,
-  Moon: <Moon size={13} />,
-  Blend: <Blend size={13} />,
-  PaintBucket: <PaintBucket size={13} />,
-  Pipette: <Pipette size={13} />,
-  Hand: <Hand size={13} />,
-  ZoomIn: <ZoomIn size={13} />,
-};
-
-const getToolIcon = (iconName: string) => TOOL_ICON_MAP[iconName] || <Paintbrush size={13} />;
-
 interface Props {
   onOpenHelp?: () => void;
+  onOpenExport?: () => void;
 }
 
-export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
+export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp, onOpenExport }) => {
   const {
     activeTool,
     setActiveTool,
@@ -77,10 +47,15 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
     setTextSettings,
     smudgeStrength,
     setSmudgeStrength,
+    gradientType,
+    setGradientType,
     showGrid,
     setShowGrid,
     showRulers,
     setShowRulers,
+    canvasFlippedH,
+    toggleCanvasFlipH,
+    setIsCommandPaletteOpen,
     bucketTolerance,
     setBucketTolerance,
     bucketContiguous,
@@ -97,10 +72,15 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
       setTextSettings: s.setTextSettings,
       smudgeStrength: s.smudgeStrength,
       setSmudgeStrength: s.setSmudgeStrength,
+      gradientType: s.gradientType,
+      setGradientType: s.setGradientType,
       showGrid: s.showGrid,
       setShowGrid: s.setShowGrid,
       showRulers: s.showRulers,
       setShowRulers: s.setShowRulers,
+      canvasFlippedH: s.canvasFlippedH,
+      toggleCanvasFlipH: s.toggleCanvasFlipH,
+      setIsCommandPaletteOpen: s.setIsCommandPaletteOpen,
       bucketTolerance: s.bucketTolerance,
       setBucketTolerance: s.setBucketTolerance,
       bucketContiguous: s.bucketContiguous,
@@ -111,8 +91,8 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
 
   const isMac =
     typeof navigator !== 'undefined' && /Mac|iPhone|iPod|iPad/.test(navigator.userAgent);
+  const isMacDesktop = isMac && isTauriEnvironment();
   const modKey = isMac ? '⌘' : 'Ctrl+';
-
   const toolDef = TOOLS.find((t) => t.type === activeTool);
 
   const handleMouseDown = async (e: React.MouseEvent) => {
@@ -134,38 +114,37 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
   };
 
   return (
-    <div
+    <header
       data-tauri-drag-region
       onMouseDown={handleMouseDown}
-      className={`bg-[#0d0d10] border-b border-white/10 text-xs text-zinc-300 select-none z-40 relative shadow-md ${
-        isMac ? 'pl-[88px]' : 'pl-3'
+      className={`bg-ps-header border-b border-ps-border text-xs text-ps-text select-none z-40 relative ${
+        isMacDesktop ? 'pl-[78px]' : 'pl-2.5'
       }`}
     >
-      {/* Primary Toolbar (40px sleek height) */}
-      <div className="h-10 flex items-center pr-3 gap-2.5">
-        {/* Active Tool Badge (Procreate Capsule Style) */}
+      {/* Row 1: Unified Native Titlebar & Tool Context Bar */}
+      <div className="h-9 flex items-center pr-2.5 gap-2">
+        {/* Active Tool Indicator */}
         <div
           data-tauri-drag-region
-          className="h-full w-36 flex items-center justify-between border-r border-white/10 pr-3 flex-shrink-0 cursor-default"
+          className="h-full w-32 flex items-center justify-between border-r border-ps-border pr-2 flex-shrink-0 cursor-default"
         >
-          <div className="flex items-center space-x-2 min-w-0">
-            <div className="w-6 h-6 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 shadow-sm flex-shrink-0">
-              {getToolIcon(toolDef?.iconName || 'Paintbrush')}
-            </div>
-            <span className="capitalize font-semibold text-[11px] text-zinc-100 tracking-tight truncate">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-5 h-5 rounded-[4px] bg-ps-active/15 text-ps-active flex items-center justify-center flex-shrink-0">
+              <ToolIcon name={toolDef?.iconName || 'Paintbrush'} size={13} />
+            </span>
+            <span className="font-medium text-[11px] text-ps-text truncate">
               {toolDef?.label.replace(' Tool', '') || activeTool.replace('_', ' ')}
             </span>
           </div>
           {toolDef?.shortcut && (
-            <kbd className="px-1.5 py-0.5 rounded-full bg-white/10 text-zinc-300 border border-white/10 text-[9px] font-mono leading-none flex-shrink-0">
+            <kbd className="px-1 py-0.5 rounded bg-ps-surface text-ps-muted border border-ps-border text-[9px] font-mono leading-none flex-shrink-0">
               {toolDef.shortcut.split(' ')[0]}
             </kbd>
           )}
         </div>
 
-        {/* Non-Scrollable Fixed Tool Options Area */}
-        <div className="flex-1 min-w-0 overflow-hidden flex items-center gap-2 h-full">
-          {/* 1. Brush Options */}
+        {/* Scrollable Contextual Tool Options */}
+        <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar flex items-center gap-1.5 h-full">
           {activeTool === 'brush' && (
             <BrushOptions
               brushSettings={brushSettings}
@@ -173,13 +152,9 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
               setActiveTool={setActiveTool}
             />
           )}
-
-          {/* 2. Eraser Options */}
           {activeTool === 'eraser' && (
             <EraserOptions brushSettings={brushSettings} setBrushSettings={setBrushSettings} />
           )}
-
-          {/* 3. Smudge Options */}
           {activeTool === 'smudge' && (
             <SmudgeOptions
               brushSettings={brushSettings}
@@ -188,18 +163,26 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
               setSmudgeStrength={setSmudgeStrength}
             />
           )}
-
-          {/* 4. Vector Shape Options */}
+          {activeTool === 'blur' && (
+            <ToneToolOptions
+              label="Strength"
+              brushSettings={brushSettings}
+              setBrushSettings={setBrushSettings}
+            />
+          )}
+          {(activeTool === 'dodge' || activeTool === 'burn') && (
+            <ToneToolOptions
+              label="Exposure"
+              brushSettings={brushSettings}
+              setBrushSettings={setBrushSettings}
+            />
+          )}
           {activeTool === 'shape' && (
             <ShapeOptions shapeSettings={shapeSettings} setShapeSettings={setShapeSettings} />
           )}
-
-          {/* 5. Typography Text Options */}
           {activeTool === 'text' && (
             <TextOptions textSettings={textSettings} setTextSettings={setTextSettings} />
           )}
-
-          {/* 6. Paint Bucket Options */}
           {activeTool === 'paint_bucket' && (
             <BucketOptions
               bucketTolerance={bucketTolerance}
@@ -210,6 +193,15 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
               setBrushSettings={setBrushSettings}
             />
           )}
+          {activeTool === 'gradient' && (
+            <GradientOptions
+              gradientType={gradientType}
+              setGradientType={setGradientType}
+              brushSettings={brushSettings}
+              setBrushSettings={setBrushSettings}
+            />
+          )}
+          {(activeTool === 'selection' || activeTool === 'lasso') && <SelectionToolOptions />}
 
           <div
             data-tauri-drag-region
@@ -217,92 +209,123 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
           />
         </div>
 
-        {/* Viewport Overlay Controls & Actions */}
-        <div className="flex items-center space-x-1.5 pl-2 border-l border-white/10 flex-shrink-0">
-          <Tooltip
-            content={showGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid'}
-            shortcut={`${modKey}'`}
-          >
-            <button
-              type="button"
-              onClick={() => setShowGrid(!showGrid)}
-              className={`h-7 px-2.5 rounded-xl text-[11px] font-medium transition-all flex items-center space-x-1.5 active:scale-95 ${
-                showGrid
-                  ? 'bg-blue-600 text-white shadow-[0_0_12px_rgba(37,99,235,0.4)]'
-                  : 'bg-white/[0.05] hover:bg-white/[0.08] text-zinc-300 border border-white/10'
-              }`}
-            >
-              <Grid size={12} />
-              <span className="text-[10px]">Grid</span>
-            </button>
-          </Tooltip>
+        {/* Right Native Action Strip */}
+        <div className="flex items-center gap-1 pl-2 border-l border-ps-border flex-shrink-0">
+          <div className="flex items-center bg-ps-bg border border-ps-border rounded-[5px] p-0.5 h-6">
+            <Tooltip content="Toggle Pixel Grid" shortcut={`${modKey}'`}>
+              <button
+                type="button"
+                aria-pressed={showGrid}
+                onClick={() => setShowGrid(!showGrid)}
+                className={`h-5 px-1.5 rounded-[3px] flex items-center justify-center transition-colors ${
+                  showGrid
+                    ? 'bg-ps-active text-white'
+                    : 'text-ps-muted hover:text-ps-text hover:bg-ps-hover'
+                }`}
+              >
+                <Grid size={12} />
+              </button>
+            </Tooltip>
 
-          <Tooltip
-            content={showRulers ? 'Hide Precision Rulers' : 'Show Precision Rulers'}
-            shortcut={`${modKey}R`}
-          >
+            <Tooltip content="Toggle Rulers" shortcut={`${modKey}R`}>
+              <button
+                type="button"
+                aria-pressed={showRulers}
+                onClick={() => setShowRulers(!showRulers)}
+                className={`h-5 px-1.5 rounded-[3px] flex items-center justify-center transition-colors ${
+                  showRulers
+                    ? 'bg-ps-active text-white'
+                    : 'text-ps-muted hover:text-ps-text hover:bg-ps-hover'
+                }`}
+              >
+                <Compass size={12} />
+              </button>
+            </Tooltip>
+
+            <Tooltip content="Mirror Canvas View" shortcut="Shift+F">
+              <button
+                type="button"
+                aria-pressed={canvasFlippedH}
+                onClick={toggleCanvasFlipH}
+                className={`h-5 px-1.5 rounded-[3px] flex items-center justify-center transition-colors ${
+                  canvasFlippedH
+                    ? 'bg-ps-active text-white'
+                    : 'text-ps-muted hover:text-ps-text hover:bg-ps-hover'
+                }`}
+              >
+                <FlipHorizontal2 size={12} />
+              </button>
+            </Tooltip>
+          </div>
+
+          <Tooltip content="Command Palette" shortcut={`${modKey}K`}>
             <button
               type="button"
-              onClick={() => setShowRulers(!showRulers)}
-              className={`h-7 px-2.5 rounded-xl text-[11px] font-medium transition-all flex items-center space-x-1.5 active:scale-95 ${
-                showRulers
-                  ? 'bg-blue-600 text-white shadow-[0_0_12px_rgba(37,99,235,0.4)]'
-                  : 'bg-white/[0.05] hover:bg-white/[0.08] text-zinc-300 border border-white/10'
-              }`}
+              onClick={() => setIsCommandPaletteOpen(true)}
+              className="h-6 px-2 rounded-[5px] bg-ps-surface border border-ps-border hover:bg-ps-hover text-ps-muted hover:text-ps-text flex items-center gap-1 text-[10px] font-mono transition-colors"
             >
-              <Compass size={12} />
-              <span className="text-[10px]">Rulers</span>
+              <Command size={11} />
+              <span>{modKey}K</span>
             </button>
           </Tooltip>
 
           <Tooltip content="Save Project" shortcut={`${modKey}S`}>
             <button
               type="button"
-              onClick={() => saveProjectFile(false)}
-              className={`h-7 px-2.5 rounded-xl text-[11px] font-medium transition-all flex items-center space-x-1.5 active:scale-95 ${
+              onClick={() => void saveProjectFile(false)}
+              className={`h-6 px-2 rounded-[5px] text-[11px] font-medium flex items-center gap-1 border transition-colors ${
                 isDirty
-                  ? 'bg-blue-600 text-white shadow-[0_0_14px_rgba(37,99,235,0.5)] border border-blue-400/50'
-                  : 'bg-white/[0.05] hover:bg-white/[0.08] text-zinc-300 border border-white/10'
+                  ? 'bg-ps-active border-ps-active text-white hover:bg-ps-active-hover'
+                  : 'bg-ps-surface border-ps-border text-ps-text hover:bg-ps-hover'
               }`}
             >
-              <Save size={12} />
-              <span className="text-[10px]">Save</span>
+              <Save size={11} />
+              <span>Save</span>
             </button>
           </Tooltip>
 
+          {onOpenExport && (
+            <Tooltip content="Export Document" shortcut={`${isMac ? '⇧⌘E' : 'Ctrl+Shift+E'}`}>
+              <button
+                type="button"
+                onClick={onOpenExport}
+                className="h-6 px-2 rounded-[5px] bg-ps-surface border border-ps-border hover:bg-ps-hover text-ps-text text-[11px] font-medium flex items-center gap-1 transition-colors"
+              >
+                <Download size={11} />
+                <span>Export</span>
+              </button>
+            </Tooltip>
+          )}
+
           {onOpenHelp && (
-            <Tooltip content="Help & Documentation" shortcut="F1">
+            <Tooltip content="Help & Shortcuts" shortcut="F1">
               <button
                 type="button"
                 onClick={onOpenHelp}
-                className="h-7 px-2.5 rounded-xl text-[11px] font-medium transition-all flex items-center space-x-1.5 active:scale-95 bg-white/[0.05] hover:bg-white/[0.08] text-zinc-300 border border-white/10"
+                className="w-6 h-6 rounded-[5px] bg-ps-surface border border-ps-border hover:bg-ps-hover text-ps-muted hover:text-ps-text flex items-center justify-center transition-colors"
               >
-                <span className="text-[10px]">Help</span>
+                <HelpCircle size={12} />
               </button>
             </Tooltip>
           )}
         </div>
       </div>
 
-      {/* Row 2: Secondary Options Drawer (Dedicated for Brush Tool) */}
+      {/* Row 2: Secondary Brush Dynamics Sub-Bar */}
       {activeTool === 'brush' && (
         <div
           data-tauri-drag-region
-          className="h-8.5 flex items-center pr-3 gap-2.5 border-t border-white/[0.07] text-[11px] overflow-hidden"
+          className="h-8 flex items-center pr-2.5 gap-2 border-t border-ps-border bg-ps-panel text-[11px]"
         >
           <div
             data-tauri-drag-region
-            className="h-full w-36 flex items-center space-x-2 border-r border-white/10 pr-3 flex-shrink-0 cursor-default text-zinc-400"
+            className="h-full w-32 flex items-center gap-2 border-r border-ps-border pr-2 flex-shrink-0 cursor-default text-ps-muted"
           >
-            <div className="w-6 h-6 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-zinc-400 shadow-sm flex-shrink-0">
-              <SlidersHorizontal size={12} />
-            </div>
-            <span className="font-semibold text-[10px] uppercase tracking-wider text-zinc-400">
-              Stroke
-            </span>
+            <SlidersHorizontal size={11} className="text-ps-dim flex-shrink-0" />
+            <span className="font-semibold text-[10px] uppercase tracking-wider">Stroke</span>
           </div>
 
-          <div className="flex-1 min-w-0 overflow-hidden flex items-center gap-2 h-full">
+          <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar flex items-center gap-1.5 h-full">
             <BrushSecondaryOptions
               brushSettings={brushSettings}
               setBrushSettings={setBrushSettings}
@@ -314,6 +337,6 @@ export const ToolOptionsBar: React.FC<Props> = ({ onOpenHelp }) => {
           </div>
         </div>
       )}
-    </div>
+    </header>
   );
 };

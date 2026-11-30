@@ -232,7 +232,12 @@ export async function loadProject(
     description: 'Open Project',
     timestamp: Date.now(),
   });
-  return { doc: browserDocument(), history: [...mockHistory], layerPixels };
+  return {
+    doc: browserDocument(),
+    history: [...mockHistory],
+    historyIndex: Math.max(0, mockHistory.length - 1),
+    layerPixels,
+  };
 }
 
 export async function importImageFile(
@@ -246,6 +251,7 @@ export async function importImageFile(
   return {
     doc: { ...mockDoc },
     history: [...mockHistory],
+    historyIndex: Math.max(0, mockHistory.length - 1),
     layerPixels: new Map(),
   };
 }
@@ -261,6 +267,7 @@ export async function openImageFile(
   return {
     doc: { ...mockDoc },
     history: [...mockHistory],
+    historyIndex: Math.max(0, mockHistory.length - 1),
     layerPixels: new Map(),
   };
 }

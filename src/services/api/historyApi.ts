@@ -43,6 +43,7 @@ export async function getHistory(): Promise<HistoryAction[]> {
 export interface UndoRedoWithLayersResult {
   doc: DocumentInfo;
   history: HistoryAction[];
+  historyIndex: number;
   layerPixels: Map<string, Uint8ClampedArray>;
 }
 
@@ -71,9 +72,14 @@ export function decodePackedLayerResponse(raw: ArrayBuffer): UndoRedoWithLayersR
     layerPixels.set(entry.id, bytes);
   }
 
+  const history = header.history as HistoryAction[];
   return {
     doc: header.doc as DocumentInfo,
-    history: header.history as HistoryAction[],
+    history,
+    historyIndex:
+      typeof header.historyIndex === 'number'
+        ? header.historyIndex
+        : Math.max(0, history.length - 1),
     layerPixels,
   };
 }

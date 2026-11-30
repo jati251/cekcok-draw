@@ -67,6 +67,15 @@ impl HistoryEngine {
         self.undo_stack.iter().map(|(a, _)| a.clone()).collect()
     }
 
+    pub fn get_full_history(&self) -> (Vec<HistoryAction>, usize) {
+        let mut all: Vec<HistoryAction> = self.undo_stack.iter().map(|(a, _)| a.clone()).collect();
+        let current_index = all.len().saturating_sub(1);
+        for (action, _) in self.redo_stack.iter().rev() {
+            all.push(action.clone());
+        }
+        (all, current_index)
+    }
+
     pub fn rename_last(&mut self, description: String) {
         if let Some((action, _)) = self.undo_stack.last_mut() {
             action.description = description;
