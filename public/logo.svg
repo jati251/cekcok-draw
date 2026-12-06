@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <!-- Cekcok Suite Flat Pitch-Black Tile -->
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="#050507" />
+
+  <!-- Cekcok Draw: Bold Geometric Vector Pen Nib (White) + Vibrant Tangerine Accent (#FF6B00) -->
+  <!-- Upper-right angled pen body / nib silhouette -->
+  <path
+    d="M 244 780
+       L 354 416
+       L 608 244
+       L 780 416
+       L 608 670
+       Z"
+    fill="#FFFFFF"
+  />
+  <!-- Precision nib slit & pinhole cut in pitch-black -->
+  <line x1="244" y1="780" x2="496" y2="528" stroke="#050507" stroke-width="34" stroke-linecap="round" />
+  <circle cx="516" cy="508" r="56" fill="#050507" />
+  <!-- Vibrant Tangerine ink-dot / vector anchor point -->
+  <circle cx="516" cy="508" r="28" fill="#FF6B00" />
+  <!-- Bold Tangerine accent bar at the pen collar -->
+  <polygon points="622,196 828,402 746,484 540,278" fill="#FF6B00" />
+</svg>

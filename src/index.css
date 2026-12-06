@@ -14,20 +14,20 @@
     --ps-header: 232 234 238; /* #e8eaee */
     --ps-border: 206 210 218; /* #ced2da */
     --ps-border-subtle: 222 225 231; /* #dee1e7 */
-    --ps-active: 0 122 255; /* #007aff (macOS system blue) */
-    --ps-active-hover: 0 102 224; /* #0066e0 */
+    --ps-active: 255 107 0; /* #ff6b00 (Cekcok Draw Tangerine) */
+    --ps-active-hover: 230 94 0; /* #e65e00 */
     --ps-hover: 226 229 235; /* #e2e5eb */
     --ps-text: 24 27 33; /* #181b21 */
     --ps-muted: 92 100 112; /* #5c6470 */
     --ps-dim: 134 142 154; /* #868e9a */
-    --ps-accent: 0 122 255;
+    --ps-accent: 255 107 0;
 
     --scrollbar-thumb: #8c95a3;
     --scrollbar-track: transparent;
     --slider-track-color: #c8cdd6;
     --slider-thumb-color: #ffffff;
     --slider-thumb-border: #8d95a3;
-    --slider-fill-color: #007aff;
+    --slider-fill-color: #ff6b00;
 
     /* Inverted Zinc Scale for Light Mode compatibility */
     --zinc-50: 15 18 24;
@@ -57,20 +57,20 @@
     --ps-header: 26 27 30; /* #1a1b1e */
     --ps-border: 53 56 64; /* #353840 */
     --ps-border-subtle: 43 45 52; /* #2b2d34 */
-    --ps-active: 10 132 255; /* #0a84ff (macOS dark accent) */
-    --ps-active-hover: 42 150 255;
+    --ps-active: 255 107 0; /* #ff6b00 (Cekcok Draw Tangerine) */
+    --ps-active-hover: 255 133 41;
     --ps-hover: 50 53 60; /* #32353c */
     --ps-text: 235 237 240; /* #ebedf0 */
     --ps-muted: 154 160 170; /* #9aa0aa */
     --ps-dim: 109 115 126; /* #6d737e */
-    --ps-accent: 10 132 255;
+    --ps-accent: 255 107 0;
 
     --scrollbar-thumb: #686d78;
     --scrollbar-track: transparent;
     --slider-track-color: #3e414b;
     --slider-thumb-color: #e4e6eb;
     --slider-thumb-border: #18191c;
-    --slider-fill-color: #0a84ff;
+    --slider-fill-color: #ff6b00;
 
     /* Neutral Zinc Scale for Dark Mode */
     --zinc-50: 250 250 251;
