@@ -27,13 +27,10 @@ pub fn rasterize_layer(
         .iter()
         .find(|l| l.id == layer_id)
         .map(|l| l.name.clone())
-        .unwrap_or_else(|| "Layer".to_string());
+        .ok_or_else(|| "Layer not found".to_string())?;
     guard.push_history(format!("Rasterize Layer '{}'", layer_name));
-    if guard.document.set_layer_type(&layer_id, LayerType::Raster) {
-        Ok(guard.document.get_info())
-    } else {
-        Err("Layer not found".into())
-    }
+    guard.document.set_layer_type(&layer_id, LayerType::Raster);
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -51,13 +48,10 @@ pub fn duplicate_layer(
         .iter()
         .find(|l| l.id == target_id)
         .map(|l| l.name.clone())
-        .unwrap_or_else(|| "Layer".to_string());
+        .ok_or_else(|| "Layer not found".to_string())?;
     guard.push_history(format!("Duplicate '{}'", layer_name));
-    if guard.document.duplicate_layer(&target_id).is_some() {
-        Ok(guard.document.get_info())
-    } else {
-        Err("Layer not found".into())
-    }
+    guard.document.duplicate_layer(&target_id);
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -100,12 +94,13 @@ pub fn reorder_layer(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
-    guard.push_history("Reorder Layers");
-    if guard.document.reorder_layers(from_index, to_index) {
-        Ok(guard.document.get_info())
-    } else {
-        Err("Invalid layer indices for reorder".into())
+    let len = guard.document.layers.len();
+    if from_index >= len || to_index >= len {
+        return Err("Invalid layer indices for reorder".into());
     }
+    guard.push_history("Reorder Layers");
+    guard.document.reorder_layers(from_index, to_index);
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -114,12 +109,12 @@ pub fn remove_layer(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
-    guard.push_history("Delete Layer");
-    if guard.document.remove_layer(&layer_id) {
-        Ok(guard.document.get_info())
-    } else {
-        Err("Cannot remove the last remaining layer".into())
+    if guard.document.layers.len() <= 1 || !guard.document.layers.iter().any(|l| l.id == layer_id) {
+        return Err("Cannot remove the last remaining layer".into());
     }
+    guard.push_history("Delete Layer");
+    guard.document.remove_layer(&layer_id);
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -201,13 +196,14 @@ pub fn set_layer_blend_mode(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
+    if !guard.document.layers.iter().any(|l| l.id == layer_id) {
+        return Err("Layer not found".into());
+    }
     guard.push_history(format!("Set Blend Mode to {:?}", blend_mode));
     if let Some(layer) = guard.document.layers.iter_mut().find(|l| l.id == layer_id) {
         layer.blend_mode = blend_mode;
-        Ok(guard.document.get_info())
-    } else {
-        Err("Layer not found".into())
     }
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -236,13 +232,14 @@ pub fn rename_layer(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
+    if !guard.document.layers.iter().any(|l| l.id == layer_id) {
+        return Err("Layer not found".into());
+    }
     guard.push_history(format!("Rename Layer to '{}'", name));
     if let Some(layer) = guard.document.layers.iter_mut().find(|l| l.id == layer_id) {
         layer.name = name;
-        Ok(guard.document.get_info())
-    } else {
-        Err("Layer not found".into())
     }
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -252,12 +249,18 @@ pub fn rotate_layer(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
-    guard.push_history(format!("Rotate Layer {}°", degrees));
-    if guard.document.rotate_layer(&layer_id, degrees) {
-        Ok(guard.document.get_info())
-    } else {
-        Err("Layer not found".into())
+    let layer = guard
+        .document
+        .layers
+        .iter()
+        .find(|l| l.id == layer_id)
+        .ok_or_else(|| "Layer not found".to_string())?;
+    if layer.locked {
+        return Err("Layer is locked".into());
     }
+    guard.push_history(format!("Rotate Layer {}°", degrees));
+    guard.document.rotate_layer(&layer_id, degrees);
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -267,15 +270,21 @@ pub fn flip_layer(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
+    let layer = guard
+        .document
+        .layers
+        .iter()
+        .find(|l| l.id == layer_id)
+        .ok_or_else(|| "Layer not found".to_string())?;
+    if layer.locked {
+        return Err("Layer is locked".into());
+    }
     let cap_dir = if direction == "horizontal" {
         "Horizontal"
     } else {
         "Vertical"
     };
     guard.push_history(format!("Flip Layer {}", cap_dir));
-    if guard.document.flip_layer(&layer_id, &direction) {
-        Ok(guard.document.get_info())
-    } else {
-        Err("Layer not found".into())
-    }
+    guard.document.flip_layer(&layer_id, &direction);
+    Ok(guard.document.get_info())
 }

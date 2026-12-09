@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { BrushPoint, ToolType } from '@/types';
 import { extractPointerDetails } from '@/features/canvas/utils/tablet';
 import { toast } from '@/stores/toastStore';
@@ -16,6 +17,8 @@ const MODIFYING_TOOLS = new Set<ToolType>([
   'paint_bucket',
   'gradient',
   'move',
+  'shape',
+  'text',
 ]);
 
 const STROKE_TOOLS = new Set<ToolType>(['brush', 'eraser', 'dodge', 'burn', 'smudge', 'blur']);
@@ -48,7 +51,7 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
     processSmoothPoint,
     drawStrokeSegment,
     setCursorPos,
-    moveDrag,
+    moveDragRef,
     updateMove,
     gradientDrag,
     applyGradient,
@@ -59,6 +62,8 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
     endStroke,
     previousToolBeforeEraserRef,
   } = props;
+
+  const lassoPointsStrRef = useRef('');
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (useDocumentStore.getState().isLoading || !doc) return;
@@ -149,6 +154,7 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
     }
 
     if (effectiveTool === 'lasso') {
+      lassoPointsStrRef.current = `${pos.x},${pos.y}`;
       selectionDragRef.current = {
         x: pos.x,
         y: pos.y,
@@ -234,7 +240,7 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
     const pos = screenToCanvas(e.clientX, e.clientY);
     setCursorPos({ x: Math.round(pos.x), y: Math.round(pos.y) });
 
-    if (activeTool === 'move' && moveDrag) {
+    if (activeTool === 'move' && moveDragRef.current) {
       updateMove(pos);
       return;
     }
@@ -274,12 +280,12 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
 
     if (activeTool === 'lasso' && selectionDragRef.current?.path) {
       selectionDragRef.current.path.push({ x: pos.x, y: pos.y });
+      lassoPointsStrRef.current += ` ${pos.x},${pos.y}`;
       const pathEl = document.getElementById('fast-lasso-path');
       const pathEl2 = document.getElementById('fast-lasso-path-2');
       if (pathEl && pathEl2) {
-        const str = selectionDragRef.current.path.map((p) => `${p.x},${p.y}`).join(' ');
-        pathEl.setAttribute('points', str);
-        pathEl2.setAttribute('points', str);
+        pathEl.setAttribute('points', lassoPointsStrRef.current);
+        pathEl2.setAttribute('points', lassoPointsStrRef.current);
         pathEl.parentElement!.style.display = 'block';
       }
     }
@@ -302,26 +308,26 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
       return;
     }
 
-    if (activeTool === 'move' && moveDrag) {
+    if (moveDragRef.current) {
       endMove();
       return;
     }
 
-    if (gradientDrag && activeTool === 'gradient') {
-      applyGradient(gradientDrag.start, gradientDrag.current);
+    if (gradientDrag) {
+      if (activeTool === 'gradient') applyGradient(gradientDrag.start, gradientDrag.current);
       setGradientDrag(null);
       gradientStartRef.current = null;
       return;
     }
 
-    if (shapeDrag && activeTool === 'shape') {
-      bakeShapeToCanvas(shapeDrag.start, shapeDrag.current);
+    if (shapeDrag) {
+      if (activeTool === 'shape') bakeShapeToCanvas(shapeDrag.start, shapeDrag.current);
       setShapeDrag(null);
       shapeStartRef.current = null;
       return;
     }
 
-    if (selectionStartRef.current && activeTool === 'selection') {
+    if (selectionStartRef.current) {
       selectionStartRef.current = null;
       const marquee = document.getElementById('fast-selection-marquee');
       if (marquee) marquee.style.display = 'none';
@@ -334,9 +340,10 @@ export const useCanvasInteractions = (props: UseCanvasInteractionsProps) => {
       return;
     }
 
-    if (activeTool === 'lasso' && selectionDragRef.current?.path) {
+    if (selectionDragRef.current?.path) {
       const svgEl = document.getElementById('fast-lasso-svg');
       if (svgEl) svgEl.style.display = 'none';
+      lassoPointsStrRef.current = '';
 
       const finalSel = selectionDragRef.current;
       if (finalSel.path && finalSel.path.length > 5) {

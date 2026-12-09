@@ -383,3 +383,23 @@ export const applyLevels = (
 
   ctx.putImageData(imgData, 0, 0);
 };
+
+export const computeAutoLevelsBounds = (
+  hist: number[]
+): { autoBlack: number; autoWhite: number } => {
+  let autoBlack = 0;
+  let autoWhite = 255;
+  for (let i = 0; i < 256; i++) {
+    if (hist[i] > 10) {
+      autoBlack = i;
+      break;
+    }
+  }
+  for (let i = 255; i >= 0; i--) {
+    if (hist[i] > 10) {
+      autoWhite = i;
+      break;
+    }
+  }
+  return { autoBlack, autoWhite };
+};

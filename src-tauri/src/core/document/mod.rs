@@ -1,5 +1,6 @@
 pub mod layers;
 pub mod transform;
+pub mod warp;
 
 use super::layer::{Layer, LayerMetadata};
 use super::tile::{TileCoord, TILE_SIZE};
@@ -109,10 +110,18 @@ impl Document {
 
     /// Software composite rendering of viewport rectangle
     pub fn render_viewport_rgba(&self, vx: i32, vy: i32, vw: u32, vh: u32) -> Vec<u8> {
-        let buffer_size = (vw * vh * 4) as usize;
+        let Some(buffer_size) = (vw as usize)
+            .checked_mul(vh as usize)
+            .and_then(|px| px.checked_mul(4))
+        else {
+            return Vec::new();
+        };
         let mut buffer = vec![0u8; buffer_size];
         let coords = self.get_visible_tile_coords(vx, vy, vw, vh, 0);
         let mut clipping_base: Option<&Layer> = None;
+        let vw_i = vw as i32;
+        let vh_i = vh as i32;
+        let ts = TILE_SIZE as i32;
 
         for layer in &self.layers {
             if !layer.is_clipped {
@@ -122,53 +131,137 @@ impl Document {
                 continue;
             }
             let layer_opacity = layer.opacity;
+            let active_clip_base = if layer.is_clipped {
+                match clipping_base.filter(|base| base.visible) {
+                    Some(base) => Some(base),
+                    None => continue,
+                }
+            } else {
+                None
+            };
 
             for coord in &coords {
-                if let Some(tile) = layer.grid.get_tile(coord) {
-                    let tile_x = coord.x * TILE_SIZE as i32;
-                    let tile_y = coord.y * TILE_SIZE as i32;
+                let Some(tile) = layer.grid.get_tile_ref(coord) else {
+                    continue;
+                };
+                let base_tile = match active_clip_base {
+                    Some(base) => match base.grid.get_tile_ref(coord) {
+                        Some(bt) => Some(bt),
+                        None => continue,
+                    },
+                    None => None,
+                };
 
-                    let start_x = 0.max(vx - tile_x);
-                    let start_y = 0.max(vy - tile_y);
-                    let end_x = (TILE_SIZE as i32).min((vx + vw as i32) - tile_x);
-                    let end_y = (TILE_SIZE as i32).min((vy + vh as i32) - tile_y);
+                let tile_x = coord.x * ts;
+                let tile_y = coord.y * ts;
 
-                    for py in start_y..end_y {
-                        for px in start_x..end_x {
-                            let doc_x = tile_x + px;
-                            let doc_y = tile_y + py;
-                            if doc_x >= vx
-                                && doc_x < (vx + vw as i32)
-                                && doc_y >= vy
-                                && doc_y < (vy + vh as i32)
-                            {
-                                let b_idx =
-                                    (((doc_y - vy) * vw as i32 + (doc_x - vx)) * 4) as usize;
-                                let pixel = tile.get_pixel(px as u32, py as u32);
-                                let mask = if layer.is_clipped {
-                                    clipping_base
-                                        .filter(|base| base.visible)
-                                        .map_or(0.0, |base| {
-                                            base.grid.get_pixel(doc_x, doc_y)[3] as f32 / 255.0
-                                        })
-                                } else {
-                                    1.0
-                                };
-                                let backdrop = buffer[b_idx..b_idx + 4].try_into().unwrap();
-                                let output = crate::core::blend::composite(
-                                    backdrop,
-                                    pixel,
-                                    layer_opacity * mask,
-                                    layer.blend_mode,
-                                );
-                                buffer[b_idx..b_idx + 4].copy_from_slice(&output);
-                            }
+                let start_x = 0.max(vx - tile_x);
+                let start_y = 0.max(vy - tile_y);
+                let end_x = ts.min((vx + vw_i) - tile_x);
+                let end_y = ts.min((vy + vh_i) - tile_y);
+                if start_x >= end_x || start_y >= end_y {
+                    continue;
+                }
+
+                for py in start_y..end_y {
+                    let tile_row = (py as usize * TILE_SIZE as usize) * 4;
+                    let buf_row = ((tile_y + py - vy) as usize * vw as usize) * 4;
+                    for px in start_x..end_x {
+                        let t_idx = tile_row + px as usize * 4;
+                        let src_a = tile.data[t_idx + 3];
+                        if src_a == 0 {
+                            continue;
                         }
+                        let mask = match base_tile {
+                            Some(bt) => {
+                                let ba = bt.data[t_idx + 3];
+                                if ba == 0 {
+                                    continue;
+                                }
+                                ba as f32 * (1.0 / 255.0)
+                            }
+                            None => 1.0,
+                        };
+                        let b_idx = buf_row + (tile_x + px - vx) as usize * 4;
+                        let pixel = [
+                            tile.data[t_idx],
+                            tile.data[t_idx + 1],
+                            tile.data[t_idx + 2],
+                            src_a,
+                        ];
+                        let backdrop = [
+                            buffer[b_idx],
+                            buffer[b_idx + 1],
+                            buffer[b_idx + 2],
+                            buffer[b_idx + 3],
+                        ];
+                        let output = crate::core::blend::composite(
+                            backdrop,
+                            pixel,
+                            layer_opacity * mask,
+                            layer.blend_mode,
+                        );
+                        buffer[b_idx..b_idx + 4].copy_from_slice(&output);
                     }
                 }
             }
         }
         buffer
+    }
+
+    /// Render a specific layer directly into a caller-provided RGBA buffer using scanline copies.
+    pub fn render_layer_viewport_rgba_into(
+        &self,
+        layer_id: &str,
+        vx: i32,
+        vy: i32,
+        vw: u32,
+        vh: u32,
+        buffer: &mut [u8],
+    ) -> bool {
+        let Some(layer) = self.layers.iter().find(|l| l.id == layer_id) else {
+            return false;
+        };
+        let Some(expected_len) = (vw as usize)
+            .checked_mul(vh as usize)
+            .and_then(|px| px.checked_mul(4))
+        else {
+            return false;
+        };
+        if buffer.len() < expected_len {
+            return false;
+        }
+        buffer[..expected_len].fill(0);
+
+        let ts = TILE_SIZE as i32;
+        let vw_i = vw as i32;
+        let vh_i = vh as i32;
+
+        for coord in self.get_visible_tile_coords(vx, vy, vw, vh, 0) {
+            if let Some(tile) = layer.grid.get_tile_ref(&coord) {
+                let tile_x = coord.x * ts;
+                let tile_y = coord.y * ts;
+
+                let start_x = 0.max(vx - tile_x);
+                let start_y = 0.max(vy - tile_y);
+                let end_x = ts.min((vx + vw_i) - tile_x);
+                let end_y = ts.min((vy + vh_i) - tile_y);
+                if start_x >= end_x || start_y >= end_y {
+                    continue;
+                }
+
+                let copy_bytes = (end_x - start_x) as usize * 4;
+                let dst_col = (tile_x + start_x - vx) as usize * 4;
+
+                for py in start_y..end_y {
+                    let src_off = (py as usize * TILE_SIZE as usize + start_x as usize) * 4;
+                    let dst_off = ((tile_y + py - vy) as usize * vw as usize) * 4 + dst_col;
+                    buffer[dst_off..dst_off + copy_bytes]
+                        .copy_from_slice(&tile.data[src_off..src_off + copy_bytes]);
+                }
+            }
+        }
+        true
     }
 
     /// Render a specific layer to RGBA buffer
@@ -180,43 +273,14 @@ impl Document {
         vw: u32,
         vh: u32,
     ) -> Option<Vec<u8>> {
-        let layer = self.layers.iter().find(|l| l.id == layer_id)?;
-        let buffer_size = (vw * vh * 4) as usize;
+        let buffer_size = (vw as usize)
+            .checked_mul(vh as usize)
+            .and_then(|px| px.checked_mul(4))?;
         let mut buffer = vec![0u8; buffer_size];
-
-        for coord in self.get_visible_tile_coords(vx, vy, vw, vh, 0) {
-            if let Some(tile) = layer.grid.get_tile(&coord) {
-                let tile_x = coord.x * TILE_SIZE as i32;
-                let tile_y = coord.y * TILE_SIZE as i32;
-
-                let start_x = 0.max(vx - tile_x);
-                let start_y = 0.max(vy - tile_y);
-                let end_x = (TILE_SIZE as i32).min((vx + vw as i32) - tile_x);
-                let end_y = (TILE_SIZE as i32).min((vy + vh as i32) - tile_y);
-
-                for py in start_y..end_y {
-                    for px in start_x..end_x {
-                        let doc_x = tile_x + px;
-                        let doc_y = tile_y + py;
-
-                        if doc_x >= vx
-                            && doc_x < (vx + vw as i32)
-                            && doc_y >= vy
-                            && doc_y < (vy + vh as i32)
-                        {
-                            let b_idx = (((doc_y - vy) * vw as i32 + (doc_x - vx)) * 4) as usize;
-                            let pixel = tile.get_pixel(px as u32, py as u32);
-
-                            buffer[b_idx] = pixel[0];
-                            buffer[b_idx + 1] = pixel[1];
-                            buffer[b_idx + 2] = pixel[2];
-                            buffer[b_idx + 3] = pixel[3];
-                        }
-                    }
-                }
-            }
+        if self.render_layer_viewport_rgba_into(layer_id, vx, vy, vw, vh, &mut buffer) {
+            Some(buffer)
+        } else {
+            None
         }
-
-        Some(buffer)
     }
 }

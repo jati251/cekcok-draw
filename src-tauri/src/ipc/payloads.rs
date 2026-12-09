@@ -1,6 +1,4 @@
-use crate::compute::blend_pipeline::BlendPipeline;
 use crate::compute::brush_engine::{BrushPoint, BrushSettings};
-use crate::compute::context::GpuContext;
 use crate::compute::filters::LayerFilter;
 use crate::compute::shapes::ShapeType;
 use crate::core::document::Document;
@@ -12,14 +10,11 @@ use std::sync::Arc;
 pub struct AppEngineState {
     pub document: Document,
     pub history: HistoryEngine,
-    pub gpu_context: Option<Arc<GpuContext>>,
-    pub blend_pipeline: Option<Arc<BlendPipeline>>,
 }
 
 impl AppEngineState {
     pub fn push_history(&mut self, description: impl Into<String>) {
-        let doc_clone = self.document.clone();
-        self.history.push_state(description, &doc_clone);
+        self.history.push_state(description, &self.document);
     }
 }
 

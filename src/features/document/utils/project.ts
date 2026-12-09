@@ -57,7 +57,7 @@ export const saveProjectFile = async (forceSaveAs = false): Promise<void> => {
       addRecentProject(filePath, doc.title || 'Untitled Project');
 
       toast.dismiss(toastId);
-      toast.success('Project Saved', `Saved to ${filePath.split('/').pop()}`);
+      toast.success('Project Saved', `Saved to ${filePath.split(/[/\\]/).pop()}`);
     } catch (e) {
       toast.dismiss(toastId);
       toast.error('Failed to save project', String(e));
@@ -165,7 +165,7 @@ export const openProjectFromPath = async (filePath: string): Promise<void> => {
     addRecentProject(filePath, result.doc.title || 'Untitled Project');
 
     toast.dismiss(toastId);
-    toast.success('Project Opened', `Loaded from ${filePath.split('/').pop()}`);
+    toast.success('Project Opened', `Loaded from ${filePath.split(/[/\\]/).pop()}`);
   } catch (e) {
     toast.dismiss(toastId);
     toast.error('Failed to parse project file', String(e));

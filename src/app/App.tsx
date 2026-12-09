@@ -1,23 +1,43 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { ToolOptionsBar } from '@/features/system/components/ToolOptionsBar';
-import { ToolBar } from '@/features/system/components/ToolBar';
-import { CanvasViewport } from '@/features/canvas/components/CanvasViewport';
-import { StudioSidebar } from '@/features/system/components/StudioSidebar';
-import { StatusBar } from '@/features/system/components/StatusBar';
-import { NewDocumentModal } from '@/features/document/components/NewDocumentModal';
-import { ExportModal } from '@/features/document/components/ExportModal';
-import { UpdateModal } from '@/features/document/components/UpdateModal';
-import { CanvasSizeModal } from '@/features/document/components/CanvasSizeModal';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { ToastContainer } from '@/components/ui/ToastContainer';
 import { HomeScreen } from '@/features/system/components/HomeScreen';
-import { HelpDialog } from '@/features/system/components/HelpDialog';
-import { PreferencesModal } from '@/features/system/components/PreferencesModal';
-import { CommandPalette } from '@/features/system/components/CommandPalette';
 import { useEditorStore } from '@/stores/editorStore';
 import { useDocumentStore } from '@/stores/documentStore';
+import { toast } from '@/stores/toastStore';
 import { useAppShortcuts } from '@/features/system/hooks/useAppShortcuts';
 import { checkForAppUpdate } from '@/services/updaterService';
 import { useAutosave } from '@/features/document/hooks/useAutosave';
+
+const StudioWorkspace = lazy(() => import('./StudioWorkspace'));
+const NewDocumentModal = lazy(() =>
+  import('@/features/document/components/NewDocumentModal').then((m) => ({
+    default: m.NewDocumentModal,
+  }))
+);
+const ExportModal = lazy(() =>
+  import('@/features/document/components/ExportModal').then((m) => ({ default: m.ExportModal }))
+);
+const UpdateModal = lazy(() =>
+  import('@/features/document/components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
+const CanvasSizeModal = lazy(() =>
+  import('@/features/document/components/CanvasSizeModal').then((m) => ({
+    default: m.CanvasSizeModal,
+  }))
+);
+const HelpDialog = lazy(() =>
+  import('@/features/system/components/HelpDialog').then((m) => ({ default: m.HelpDialog }))
+);
+const PreferencesModal = lazy(() =>
+  import('@/features/system/components/PreferencesModal').then((m) => ({
+    default: m.PreferencesModal,
+  }))
+);
+const CommandPalette = lazy(() =>
+  import('@/features/system/components/CommandPalette').then((m) => ({
+    default: m.CommandPalette,
+  }))
+);
 
 export const App: React.FC = () => {
   useAutosave();
@@ -92,20 +112,26 @@ export const App: React.FC = () => {
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.name.toLowerCase().endsWith('.psd')) {
-      const { openPsd } = await import('@/features/document/utils/psdImport');
-      try {
+    try {
+      const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith('.psd')) {
+        const { openPsd } = await import('@/features/document/utils/psdImport');
         await openPsd(await file.arrayBuffer(), file.name);
-      } catch (error) {
-        const { toast } = await import('@/stores/toastStore');
-        toast.error('PSD import failed', String(error));
+        return;
       }
-      return;
+      if (lowerName.endsWith('.cdraw') || lowerName.endsWith('.cekcok')) {
+        const { openProjectFromFile } = await import('@/features/document/utils/project');
+        await openProjectFromFile(file);
+        return;
+      }
+      const store = useDocumentStore.getState();
+      if (store.doc) await store.importImageAsLayer(file);
+      else await store.openImageAsDocument(file);
+    } catch (error) {
+      toast.error('File open failed', String(error));
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-    const store = useDocumentStore.getState();
-    if (store.doc) await store.importImageAsLayer(file);
-    else await store.openImageAsDocument(file);
-    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   useAppShortcuts({
@@ -245,53 +271,65 @@ export const App: React.FC = () => {
           />
         </div>
       ) : (
-        <>
-          <ToolOptionsBar
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center bg-ps-bg text-xs text-ps-text-muted">
+              Loading Studio…
+            </div>
+          }
+        >
+          <StudioWorkspace
             onOpenHelp={() => setIsHelpOpen(true)}
             onOpenExport={() => setIsExportOpen(true)}
+            onOpenUpdateModal={() => setIsUpdateOpen(true)}
           />
-
-          <div className="flex flex-1 overflow-hidden relative">
-            <ToolBar />
-            <CanvasViewport />
-            <StudioSidebar />
-          </div>
-
-          <StatusBar onOpenUpdateModal={() => setIsUpdateOpen(true)} />
-        </>
+        </Suspense>
       )}
 
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,.psd"
+        accept="image/*,.psd,.cdraw,.cekcok"
         onChange={handleFileInputChange}
         className="hidden"
       />
 
-      <NewDocumentModal isOpen={isNewDocOpen} onClose={() => setIsNewDocOpen(false)} />
-      {isCanvasSizeOpen && doc && (
-        <CanvasSizeModal
-          key={`${doc.id}-${doc.width}x${doc.height}-${doc.dpi ?? 72}`}
-          isOpen={isCanvasSizeOpen}
-          onClose={() => setIsCanvasSizeOpen(false)}
-        />
-      )}
-      <ExportModal isOpen={isExportOpen} onClose={() => setIsExportOpen(false)} />
-      {isUpdateOpen && <UpdateModal isOpen={isUpdateOpen} onClose={() => setIsUpdateOpen(false)} />}
-      <HelpDialog isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
-      <PreferencesModal isOpen={isPreferencesOpen} onClose={() => setIsPreferencesOpen(false)} />
-      {isCommandPaletteOpen && (
-        <CommandPalette
-          isOpen={isCommandPaletteOpen}
-          onClose={() => setIsCommandPaletteOpen(false)}
-          onOpenNewDoc={() => setIsNewDocOpen(true)}
-          onOpenOpenFile={() => void handleOpenFileDialog()}
-          onOpenCanvasSize={() => setIsCanvasSizeOpen(true)}
-          onOpenExport={() => setIsExportOpen(true)}
-          onOpenHelp={() => setIsHelpOpen(true)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {isNewDocOpen && (
+          <NewDocumentModal isOpen={isNewDocOpen} onClose={() => setIsNewDocOpen(false)} />
+        )}
+        {isCanvasSizeOpen && doc && (
+          <CanvasSizeModal
+            key={`${doc.id}-${doc.width}x${doc.height}-${doc.dpi ?? 72}`}
+            isOpen={isCanvasSizeOpen}
+            onClose={() => setIsCanvasSizeOpen(false)}
+          />
+        )}
+        {isExportOpen && (
+          <ExportModal isOpen={isExportOpen} onClose={() => setIsExportOpen(false)} />
+        )}
+        {isUpdateOpen && (
+          <UpdateModal isOpen={isUpdateOpen} onClose={() => setIsUpdateOpen(false)} />
+        )}
+        {isHelpOpen && <HelpDialog isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />}
+        {isPreferencesOpen && (
+          <PreferencesModal
+            isOpen={isPreferencesOpen}
+            onClose={() => setIsPreferencesOpen(false)}
+          />
+        )}
+        {isCommandPaletteOpen && (
+          <CommandPalette
+            isOpen={isCommandPaletteOpen}
+            onClose={() => setIsCommandPaletteOpen(false)}
+            onOpenNewDoc={() => setIsNewDocOpen(true)}
+            onOpenOpenFile={() => void handleOpenFileDialog()}
+            onOpenCanvasSize={() => setIsCanvasSizeOpen(true)}
+            onOpenExport={() => setIsExportOpen(true)}
+            onOpenHelp={() => setIsHelpOpen(true)}
+          />
+        )}
+      </Suspense>
       <ToastContainer />
     </div>
   );

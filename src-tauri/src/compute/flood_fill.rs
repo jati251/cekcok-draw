@@ -19,7 +19,12 @@ impl FloodFillEngine {
             return false;
         }
 
-        let (min_x, min_y, max_x, max_y) = bounds.unwrap_or((0, 0, doc_w as i32, doc_h as i32));
+        let (raw_min_x, raw_min_y, raw_max_x, raw_max_y) =
+            bounds.unwrap_or((0, 0, doc_w as i32, doc_h as i32));
+        let min_x = raw_min_x.clamp(0, doc_w as i32);
+        let min_y = raw_min_y.clamp(0, doc_h as i32);
+        let max_x = raw_max_x.clamp(min_x, doc_w as i32);
+        let max_y = raw_max_y.clamp(min_y, doc_h as i32);
         if start_x < min_x || start_x >= max_x || start_y < min_y || start_y >= max_y {
             return false;
         }
@@ -69,8 +74,8 @@ impl FloodFillEngine {
             stack.push((l, r, start_y + 1, 1));
         }
 
-        let max_iterations = (max_x - min_x) * (max_y - min_y);
-        let mut iterations = 0;
+        let max_iterations = (max_x - min_x) as u64 * (max_y - min_y) as u64;
+        let mut iterations: u64 = 0;
 
         while let Some((lx, rx, y, dy)) = stack.pop() {
             iterations += 1;
@@ -129,18 +134,9 @@ impl FloodFillEngine {
         true
     }
 
+    #[inline]
     fn get_pixel(grid: &SparseTileGrid, x: i32, y: i32) -> [u8; 4] {
-        let tile_x = x / 512;
-        let tile_y = y / 512;
-        let local_x = (x % 512) as u32;
-        let local_y = (y % 512) as u32;
-
-        let coord = crate::core::tile::TileCoord::new(tile_x, tile_y, 0);
-        if let Some(tile) = grid.get_tile(&coord) {
-            tile.get_pixel(local_x, local_y)
-        } else {
-            [0, 0, 0, 0]
-        }
+        grid.get_pixel(x, y)
     }
 }
 

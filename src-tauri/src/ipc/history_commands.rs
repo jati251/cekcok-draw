@@ -145,11 +145,9 @@ pub(crate) fn pack_doc_with_layers_delta(
     out.extend_from_slice(&header_len.to_le_bytes());
     out.extend_from_slice(&header_bytes);
     for layer in &layers_to_pack {
-        if let Some(pixels) = doc.render_layer_viewport_rgba(&layer.id, 0, 0, w, h) {
-            out.extend_from_slice(&pixels);
-        } else {
-            out.resize(out.len() + layer_pixel_bytes, 0);
-        }
+        let start = out.len();
+        out.resize(start + layer_pixel_bytes, 0);
+        doc.render_layer_viewport_rgba_into(&layer.id, 0, 0, w, h, &mut out[start..]);
     }
 
     tauri::ipc::Response::new(out)

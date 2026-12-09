@@ -2,7 +2,6 @@ pub mod compute;
 pub mod core;
 pub mod ipc;
 pub mod native_menu;
-pub mod storage;
 
 use core::document::Document;
 use core::history::HistoryEngine;
@@ -16,29 +15,9 @@ pub fn run() {
     let mut history = HistoryEngine::new(50);
     history.push_state("Initialize Document", &initial_doc);
 
-    // Initialize GPU context synchronously
-    let (gpu_context, blend_pipeline) =
-        match pollster::block_on(compute::context::GpuContext::init_headless()) {
-            Ok(ctx) => {
-                let ctx_arc = Arc::new(ctx);
-                let pipeline =
-                    Arc::new(compute::blend_pipeline::BlendPipeline::new(&ctx_arc.device));
-                (Some(ctx_arc), Some(pipeline))
-            }
-            Err(e) => {
-                log::warn!(
-                    "Failed to initialize GPU context: {}. Falling back to CPU rendering.",
-                    e
-                );
-                (None, None)
-            }
-        };
-
     let engine_state: SharedEngineState = Arc::new(Mutex::new(AppEngineState {
         document: initial_doc,
         history,
-        gpu_context,
-        blend_pipeline,
     }));
 
     tauri::Builder::default()

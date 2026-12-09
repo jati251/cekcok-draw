@@ -19,8 +19,23 @@ export default defineConfig(async () => ({
   },
 
   build: {
+    target: 'es2022',
     rollupOptions: {
       maxParallelFileOps: 50,
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('react-dom') || id.includes('/react/') || id.includes('zustand')) {
+            return 'vendor-react';
+          }
+          if (id.includes('lucide-react')) {
+            return 'vendor-icons';
+          }
+          if (id.includes('@tauri-apps')) {
+            return 'vendor-tauri';
+          }
+        },
+      },
     },
   },
 

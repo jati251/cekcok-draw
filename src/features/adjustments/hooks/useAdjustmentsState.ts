@@ -247,6 +247,9 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
+    restoreBaselinePixels(doc.active_layer_id);
+    resetSliders();
+
     pushCanvasSnapshot(type === 'invert' ? 'Invert Colors' : 'Desaturate');
     if (type === 'invert') filters.applyInvert(ctx, doc.width, doc.height);
     else filters.applyDesaturate(ctx, doc.width, doc.height);
@@ -274,21 +277,9 @@ export const useAdjustmentsState = (currentTab: AdjustmentTab) => {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
+    restoreBaselinePixels(doc.active_layer_id);
     const hist = filters.computeHistogram(ctx, doc.width, doc.height);
-    let autoBlack = 0;
-    let autoWhite = 255;
-    for (let i = 0; i < 256; i++) {
-      if (hist[i] > 10) {
-        autoBlack = i;
-        break;
-      }
-    }
-    for (let i = 255; i >= 0; i--) {
-      if (hist[i] > 10) {
-        autoWhite = i;
-        break;
-      }
-    }
+    const { autoBlack, autoWhite } = filters.computeAutoLevelsBounds(hist);
 
     setInBlack(autoBlack);
     setInWhite(autoWhite);

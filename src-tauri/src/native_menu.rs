@@ -54,7 +54,7 @@ pub fn build_native_menu(app: &AppHandle) -> Result<Menu<Wry>, tauri::Error> {
         )
         .item(
             &MenuItemBuilder::with_id("export_image", "Export Image...")
-                .accelerator("CmdOrCtrl+E")
+                .accelerator("Shift+CmdOrCtrl+E")
                 .build(app)?,
         )
         .separator()
@@ -165,11 +165,7 @@ pub fn build_native_menu(app: &AppHandle) -> Result<Menu<Wry>, tauri::Error> {
                 .accelerator("CmdOrCtrl+J")
                 .build(app)?,
         )
-        .item(
-            &MenuItemBuilder::with_id("free_transform_layer", "Free Transform Layer")
-                .accelerator("CmdOrCtrl+T")
-                .build(app)?,
-        )
+        .item(&MenuItemBuilder::with_id("free_transform_layer", "Free Transform Layer").build(app)?)
         .separator()
         .item(
             &MenuItemBuilder::with_id("merge_down", "Merge Down")

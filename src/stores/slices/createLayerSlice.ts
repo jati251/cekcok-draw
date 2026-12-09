@@ -1,6 +1,7 @@
 import { StoreSlice, LayerSlice } from './types';
 import * as bridge from '@/services/tauriBridge';
 import { toast } from '@/stores/toastStore';
+import { useEditorStore } from '@/stores/editorStore';
 import { DocumentInfo } from '@/types';
 
 export const createLayerSlice: StoreSlice<LayerSlice> = (set, get) => ({
@@ -43,6 +44,7 @@ export const createLayerSlice: StoreSlice<LayerSlice> = (set, get) => ({
       let lastDoc: DocumentInfo | null = null;
       for (const id of selected) {
         lastDoc = await bridge.removeLayer(id);
+        useEditorStore.getState().removeTextLayerData(id);
       }
       const history = await bridge.getHistory();
       const currentDoc = lastDoc || (await bridge.getDocumentInfo());
@@ -169,6 +171,7 @@ export const createLayerSlice: StoreSlice<LayerSlice> = (set, get) => ({
     }
     try {
       const doc = await bridge.removeLayer(id);
+      useEditorStore.getState().removeTextLayerData(id);
       const history = await bridge.getHistory();
       set({
         doc,

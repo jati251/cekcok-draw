@@ -1,10 +1,11 @@
 import { useDocumentStore } from '@/stores/documentStore';
 import { toast } from '@/stores/toastStore';
-import * as bridge from '@/services/tauriBridge';
+import { persistCanvas } from '@/features/canvas/utils/persistCanvas';
 import {
   applyInvert,
   applyDesaturate,
   computeHistogram,
+  computeAutoLevelsBounds,
   applyLevels,
 } from '@/features/adjustments/utils/filters';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
@@ -42,19 +43,7 @@ const runQuickLayerOp = (
   store.pushCanvasSnapshot(label);
   op(ctx, currentDoc.width, currentDoc.height);
   store.bumpCanvasRevision();
-  const imgData = ctx.getImageData(0, 0, currentDoc.width, currentDoc.height);
-  void bridge
-    .writeLayerPixels(
-      0,
-      0,
-      currentDoc.width,
-      currentDoc.height,
-      new Uint8Array(imgData.data.buffer),
-      currentDoc.active_layer_id,
-      label
-    )
-    .then(() => useDocumentStore.getState().refreshHistory())
-    .catch((err) => toast.error(`${label} failed`, String(err)));
+  void persistCanvas(canvas, currentDoc, currentDoc.active_layer_id, label);
 };
 
 export const useAppShortcuts = ({
@@ -70,21 +59,9 @@ export const useAppShortcuts = ({
   const handleDesaturate = () => runQuickLayerOp('Desaturate', applyDesaturate);
   const handleAutoTone = () =>
     runQuickLayerOp('Auto Tone (Levels)', (ctx, width, height) => {
-      const hist = computeHistogram(ctx, width, height);
-      let autoBlack = 0;
-      let autoWhite = 255;
-      for (let i = 0; i < 256; i++) {
-        if (hist[i] > 10) {
-          autoBlack = i;
-          break;
-        }
-      }
-      for (let i = 255; i >= 0; i--) {
-        if (hist[i] > 10) {
-          autoWhite = i;
-          break;
-        }
-      }
+      const { autoBlack, autoWhite } = computeAutoLevelsBounds(
+        computeHistogram(ctx, width, height)
+      );
       applyLevels(ctx, width, height, autoBlack, 1.0, autoWhite, 0, 255);
     });
 

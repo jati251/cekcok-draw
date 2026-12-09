@@ -52,12 +52,12 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
 
   const [gradientDrag, setGradientDrag] = useState<DragState>(null);
   const [shapeDrag, setShapeDrag] = useState<DragState>(null);
-  const [moveDrag, setMoveDrag] = useState<DragState>(null);
 
   const selectionStartRef = useRef<{ x: number; y: number } | null>(null);
   const gradientStartRef = useRef<{ x: number; y: number } | null>(null);
   const shapeStartRef = useRef<{ x: number; y: number } | null>(null);
   const moveStartRef = useRef<{ x: number; y: number } | null>(null);
+  const moveDragRef = useRef<DragState>(null);
   const moveBufferRef = useRef<HTMLCanvasElement | null>(null);
   const originalBaseBufferRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -184,7 +184,7 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
       if (!canvas) return;
 
       moveStartRef.current = { x: pos.x, y: pos.y };
-      setMoveDrag({ start: pos, current: pos });
+      moveDragRef.current = { start: pos, current: pos };
 
       if (!moveBufferRef.current) moveBufferRef.current = document.createElement('canvas');
       if (!originalBaseBufferRef.current) {
@@ -212,7 +212,6 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
           }
           clipSelection(bCtx, selection);
           bCtx.drawImage(canvas, 0, 0);
-          bCtx.restore();
 
           ctx.save();
           clipSelection(ctx, selection);
@@ -222,6 +221,7 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
           bCtx.drawImage(canvas, 0, 0);
           ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
+        bCtx.restore();
 
         baseCtx.clearRect(0, 0, baseBuf.width, baseBuf.height);
         baseCtx.drawImage(canvas, 0, 0);
@@ -249,7 +249,7 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
       const dx = Math.round(pos.x - moveStartRef.current.x);
       const dy = Math.round(pos.y - moveStartRef.current.y);
 
-      setMoveDrag({ start: moveStartRef.current, current: pos });
+      moveDragRef.current = { start: moveStartRef.current, current: pos };
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(originalBaseBufferRef.current, 0, 0);
@@ -266,20 +266,33 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
   );
 
   const endMove = useCallback(() => {
+    const activeDrag = moveDragRef.current;
     if (!moveStartRef.current || !doc?.active_layer_id) return;
-    const dx = moveDrag ? Math.round(moveDrag.current.x - moveDrag.start.x) : 0;
-    const dy = moveDrag ? Math.round(moveDrag.current.y - moveDrag.start.y) : 0;
+    const dx = activeDrag ? Math.round(activeDrag.current.x - activeDrag.start.x) : 0;
+    const dy = activeDrag ? Math.round(activeDrag.current.y - activeDrag.start.y) : 0;
     moveStartRef.current = null;
-    setMoveDrag(null);
+    moveDragRef.current = null;
     const canvas = layerCanvasesRef.current.get(doc.active_layer_id);
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx || !originalBaseBufferRef.current || !moveBufferRef.current) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(originalBaseBufferRef.current, 0, 0);
-    ctx.drawImage(moveBufferRef.current, dx, dy);
+    const baseBuf = originalBaseBufferRef.current;
+    const moveBuf = moveBufferRef.current;
+    if (canvas && ctx && baseBuf && moveBuf) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(baseBuf, 0, 0);
+      ctx.drawImage(moveBuf, dx, dy);
+    }
+    // Release full-document offscreen buffers immediately to avoid retaining 100MB+ on 4K canvases
+    if (baseBuf) {
+      baseBuf.width = 0;
+      baseBuf.height = 0;
+    }
+    if (moveBuf) {
+      moveBuf.width = 0;
+      moveBuf.height = 0;
+    }
     const ants = document.getElementById('react-marching-ants');
     if (ants) ants.style.transform = '';
-    if (dx === 0 && dy === 0) return;
+    if (!canvas || !ctx || (dx === 0 && dy === 0)) return;
     bumpCanvasRevision();
 
     if (selection?.active) {
@@ -335,7 +348,7 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
           .setTextLayerData(doc.active_layer_id, { ...text, x: text.x + dx, y: text.y + dy });
       }
     }
-  }, [bumpCanvasRevision, doc, moveDrag, selection, layerCanvasesRef]);
+  }, [bumpCanvasRevision, doc, selection, layerCanvasesRef]);
 
   const bakeShapeToCanvas = useCallback(
     async (start: { x: number; y: number }, end: { x: number; y: number }) => {
@@ -387,7 +400,7 @@ export const useVectorInteractions = ({ doc, layerCanvasesRef }: UseVectorIntera
     setGradientDrag,
     shapeDrag,
     setShapeDrag,
-    moveDrag,
+    moveDragRef,
     selectionStartRef,
     gradientStartRef,
     shapeStartRef,

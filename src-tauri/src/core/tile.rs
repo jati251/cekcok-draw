@@ -16,16 +16,14 @@ impl TileCoord {
     pub fn new(x: i32, y: i32, lod: u8) -> Self {
         Self { x, y, lod }
     }
+}
 
-    pub fn to_pixel_bounds(&self) -> (i32, i32, i32, i32) {
-        let scale = 1 << self.lod;
-        let effective_size = (TILE_SIZE as i32) * scale;
-        let min_x = self.x * effective_size;
-        let min_y = self.y * effective_size;
-        let max_x = min_x + effective_size;
-        let max_y = min_y + effective_size;
-        (min_x, min_y, max_x, max_y)
-    }
+fn alloc_zeroed_tile() -> Box<[u8; TILE_BYTES]> {
+    // Allocate directly on the heap to avoid placing a 1MB array on the thread stack
+    vec![0u8; TILE_BYTES]
+        .into_boxed_slice()
+        .try_into()
+        .expect("TILE_BYTES slice length mismatch")
 }
 
 #[derive(Clone)]
@@ -39,19 +37,16 @@ impl Tile {
     pub fn new_empty(coord: TileCoord) -> Self {
         Self {
             coord,
-            data: Box::new([0u8; TILE_BYTES]),
+            data: alloc_zeroed_tile(),
             is_dirty: false,
         }
     }
 
     pub fn new_filled(coord: TileCoord, r: u8, g: u8, b: u8, a: u8) -> Self {
-        let mut data = Box::new([0u8; TILE_BYTES]);
-        for i in 0..TILE_PIXELS {
-            let offset = i * 4;
-            data[offset] = r;
-            data[offset + 1] = g;
-            data[offset + 2] = b;
-            data[offset + 3] = a;
+        let mut data = alloc_zeroed_tile();
+        let px = [r, g, b, a];
+        for chunk in data.chunks_exact_mut(4) {
+            chunk.copy_from_slice(&px);
         }
         Self {
             coord,
@@ -114,40 +109,6 @@ impl Tile {
             self.data[offset + 3] = (out_a.clamp(0.0, 1.0) * 255.0) as u8;
         }
         self.is_dirty = true;
-    }
-
-    pub fn downsample_2x(&self) -> Box<[u8; TILE_BYTES]> {
-        let mut half_data = Box::new([0u8; TILE_BYTES]);
-        let half_size = TILE_SIZE / 2;
-
-        for hy in 0..half_size {
-            for hx in 0..half_size {
-                let x0 = hx * 2;
-                let y0 = hy * 2;
-
-                let p00 = self.get_pixel(x0, y0);
-                let p10 = self.get_pixel(x0 + 1, y0);
-                let p01 = self.get_pixel(x0, y0 + 1);
-                let p11 = self.get_pixel(x0 + 1, y0 + 1);
-
-                let avg_r =
-                    ((p00[0] as u32 + p10[0] as u32 + p01[0] as u32 + p11[0] as u32) / 4) as u8;
-                let avg_g =
-                    ((p00[1] as u32 + p10[1] as u32 + p01[1] as u32 + p11[1] as u32) / 4) as u8;
-                let avg_b =
-                    ((p00[2] as u32 + p10[2] as u32 + p01[2] as u32 + p11[2] as u32) / 4) as u8;
-                let avg_a =
-                    ((p00[3] as u32 + p10[3] as u32 + p01[3] as u32 + p11[3] as u32) / 4) as u8;
-
-                let offset = ((hy * TILE_SIZE + hx) * 4) as usize;
-                half_data[offset] = avg_r;
-                half_data[offset + 1] = avg_g;
-                half_data[offset + 2] = avg_b;
-                half_data[offset + 3] = avg_a;
-            }
-        }
-
-        half_data
     }
 
     #[inline]

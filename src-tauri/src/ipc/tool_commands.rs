@@ -3,9 +3,26 @@ use crate::compute::brush_engine::BrushEngine;
 use crate::compute::filters::FilterEngine;
 use crate::compute::flood_fill::FloodFillEngine;
 use crate::compute::shapes::ShapeRasterizer;
-use crate::core::document::DocumentInfo;
-use std::io::Cursor;
+use crate::core::document::{Document, DocumentInfo};
 use tauri::State;
+
+/// Resolves target layer index and ensures it exists and is not locked before mutating or pushing history.
+fn resolve_unlocked_layer_idx(
+    doc: &Document,
+    layer_id: Option<&str>,
+    missing_err: &str,
+) -> Result<usize, String> {
+    let idx = match layer_id.or(doc.active_layer_id.as_deref()) {
+        Some(id) => doc.layers.iter().position(|l| l.id == id),
+        None => doc.layers.len().checked_sub(1),
+    }
+    .ok_or_else(|| missing_err.to_string())?;
+
+    if doc.layers[idx].locked {
+        return Err("Layer is locked".to_string());
+    }
+    Ok(idx)
+}
 
 #[tauri::command]
 pub fn apply_brush_stroke(
@@ -13,28 +30,20 @@ pub fn apply_brush_stroke(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let idx = resolve_unlocked_layer_idx(
+        &guard.document,
+        payload.layer_id.as_deref(),
+        "No active layer to draw on",
+    )?;
     let action_desc = payload
         .action_name
-        .clone()
         .unwrap_or_else(|| "Brush Stroke".to_string());
     guard.push_history(action_desc);
-    let doc = &mut guard.document;
-
-    let layer = match payload
-        .layer_id
-        .as_deref()
-        .or(doc.active_layer_id.as_deref())
-    {
-        Some(id) => doc.layers.iter_mut().find(|l| l.id == id),
-        None => doc.layers.last_mut(),
-    }
-    .ok_or_else(|| "No active layer to draw on".to_string())?;
-
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
-
-    BrushEngine::apply_stroke(&mut layer.grid, &payload.points, &payload.settings);
+    BrushEngine::apply_stroke(
+        &mut guard.document.layers[idx].grid,
+        &payload.points,
+        &payload.settings,
+    );
     Ok("Stroke applied".into())
 }
 
@@ -44,29 +53,18 @@ pub fn apply_flood_fill(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let idx = resolve_unlocked_layer_idx(
+        &guard.document,
+        payload.layer_id.as_deref(),
+        "No active layer for fill",
+    )?;
     guard.push_history("Paint Bucket Fill");
 
-    let doc = &mut guard.document;
-    let doc_w = doc.width;
-    let doc_h = doc.height;
-
-    let layer = match payload
-        .layer_id
-        .as_deref()
-        .or(doc.active_layer_id.as_deref())
-    {
-        Some(id) => doc.layers.iter_mut().find(|l| l.id == id),
-        None => doc.layers.last_mut(),
-    }
-    .ok_or_else(|| "No active layer for fill".to_string())?;
-
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
-
+    let doc_w = guard.document.width;
+    let doc_h = guard.document.height;
     let bounds = payload.bounds.map(|b| (b[0], b[1], b[2], b[3]));
     FloodFillEngine::fill(
-        &mut layer.grid,
+        &mut guard.document.layers[idx].grid,
         doc_w,
         doc_h,
         payload.start_x,
@@ -85,25 +83,15 @@ pub fn apply_shape(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let idx = resolve_unlocked_layer_idx(
+        &guard.document,
+        payload.layer_id.as_deref(),
+        "No active layer for shape",
+    )?;
     guard.push_history(format!("Shape: {:?}", payload.shape_type));
 
-    let doc = &mut guard.document;
-    let layer = match payload
-        .layer_id
-        .as_deref()
-        .or(doc.active_layer_id.as_deref())
-    {
-        Some(id) => doc.layers.iter_mut().find(|l| l.id == id),
-        None => doc.layers.last_mut(),
-    }
-    .ok_or_else(|| "No active layer for shape".to_string())?;
-
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
-
     ShapeRasterizer::rasterize(
-        &mut layer.grid,
+        &mut guard.document.layers[idx].grid,
         payload.shape_type,
         payload.start_x,
         payload.start_y,
@@ -126,27 +114,21 @@ pub fn apply_gradient(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let idx = resolve_unlocked_layer_idx(
+        &guard.document,
+        payload.layer_id.as_deref(),
+        "No active layer for gradient",
+    )?;
     guard.push_history("Gradient Tool");
-    let doc = &mut guard.document;
-    let (doc_w, doc_h) = (doc.width as i32, doc.height as i32);
-    let target_layer_id = payload
-        .layer_id
-        .as_ref()
-        .or(doc.active_layer_id.as_ref())
-        .ok_or_else(|| "No active layer for gradient".to_string())?;
-    let layer = doc
-        .layers
-        .iter_mut()
-        .find(|layer| &layer.id == target_layer_id)
-        .ok_or_else(|| "No active layer for gradient".to_string())?;
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
+
+    let (doc_w, doc_h) = (guard.document.width as i32, guard.document.height as i32);
     let [x, y, width, height] = payload.bounds.unwrap_or([0, 0, doc_w, doc_h]);
     let dx = payload.end_x - payload.start_x;
     let dy = payload.end_y - payload.start_y;
     let length_sq = (dx * dx + dy * dy).max(f32::EPSILON);
     let opacity = payload.opacity.clamp(0.0, 1.0);
+    let grid = &mut guard.document.layers[idx].grid;
+
     for py in y.max(0)..(y + height).min(doc_h) {
         for px in x.max(0)..(x + width).min(doc_w) {
             let t = (((px as f32 - payload.start_x) * dx + (py as f32 - payload.start_y) * dy)
@@ -161,9 +143,7 @@ pub fn apply_gradient(
                 + (payload.end_color[3] as f32 - payload.start_color[3] as f32) * t)
                 * opacity)
                 .round() as u8;
-            layer
-                .grid
-                .blend_pixel_cow(px, py, color(0), color(1), color(2), alpha);
+            grid.blend_pixel_cow(px, py, color(0), color(1), color(2), alpha);
         }
     }
     Ok("Gradient applied".into())
@@ -175,15 +155,13 @@ pub fn move_layer_content(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let _ =
+        resolve_unlocked_layer_idx(&guard.document, Some(&payload.layer_id), "Layer not found")?;
     guard.push_history("Move Layer Content");
-    if guard
+    guard
         .document
-        .translate_layer(&payload.layer_id, payload.dx, payload.dy)
-    {
-        Ok("Layer moved".into())
-    } else {
-        Err("Layer not found".into())
-    }
+        .translate_layer(&payload.layer_id, payload.dx, payload.dy);
+    Ok("Layer moved".into())
 }
 
 #[tauri::command]
@@ -192,21 +170,15 @@ pub fn clear_layer_region(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let idx =
+        resolve_unlocked_layer_idx(&guard.document, Some(&payload.layer_id), "Layer not found")?;
     guard.push_history("Clear Selection");
-    let layer = guard
-        .document
-        .layers
-        .iter_mut()
-        .find(|layer| layer.id == payload.layer_id)
-        .ok_or_else(|| "Layer not found".to_string())?;
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
-    for y in payload.y.max(0)..payload.y.saturating_add(payload.height as i32) {
-        for x in payload.x.max(0)..payload.x.saturating_add(payload.width as i32) {
-            layer.grid.set_pixel_cow(x, y, [0, 0, 0, 0]);
-        }
-    }
+    guard.document.layers[idx].grid.clear_region(
+        payload.x,
+        payload.y,
+        payload.width,
+        payload.height,
+    );
     Ok("Selection cleared".into())
 }
 
@@ -216,8 +188,10 @@ pub fn transform_layer(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
+    let _ =
+        resolve_unlocked_layer_idx(&guard.document, Some(&payload.layer_id), "Layer not found")?;
     guard.push_history("Free Transform");
-    let success = if let Some(ref corners) = payload.warp_corners {
+    if let Some(ref corners) = payload.warp_corners {
         guard.document.warp_layer(
             &payload.layer_id,
             payload.x,
@@ -225,7 +199,7 @@ pub fn transform_layer(
             payload.width,
             payload.height,
             corners,
-        )
+        );
     } else {
         guard.document.transform_layer(
             &payload.layer_id,
@@ -236,13 +210,9 @@ pub fn transform_layer(
             payload.rotation,
             payload.skew_x,
             payload.skew_y,
-        )
-    };
-    if success {
-        Ok(guard.document.get_info())
-    } else {
-        Err("Layer not found".into())
+        );
     }
+    Ok(guard.document.get_info())
 }
 
 #[tauri::command]
@@ -251,24 +221,14 @@ pub fn write_layer_pixels(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let idx = resolve_unlocked_layer_idx(
+        &guard.document,
+        payload.layer_id.as_deref(),
+        "No active layer to write",
+    )?;
     guard.push_history("Write Pixel Region");
 
-    let doc = &mut guard.document;
-    let layer = match payload
-        .layer_id
-        .as_deref()
-        .or(doc.active_layer_id.as_deref())
-    {
-        Some(id) => doc.layers.iter_mut().find(|l| l.id == id),
-        None => doc.layers.last_mut(),
-    }
-    .ok_or_else(|| "No active layer to write".to_string())?;
-
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
-
-    layer.grid.write_region(
+    guard.document.layers[idx].grid.write_region(
         payload.start_x,
         payload.start_y,
         payload.width,
@@ -285,24 +245,14 @@ pub fn apply_layer_filter(
     state: State<'_, SharedEngineState>,
 ) -> Result<DocumentInfo, String> {
     let mut guard = state.lock();
+    let idx = resolve_unlocked_layer_idx(
+        &guard.document,
+        payload.layer_id.as_deref(),
+        "No active layer for filter",
+    )?;
     guard.push_history("Apply Image Filter");
 
-    let doc = &mut guard.document;
-    let layer = match payload
-        .layer_id
-        .as_deref()
-        .or(doc.active_layer_id.as_deref())
-    {
-        Some(id) => doc.layers.iter_mut().find(|l| l.id == id),
-        None => doc.layers.last_mut(),
-    }
-    .ok_or_else(|| "No active layer for filter".to_string())?;
-
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
-
-    FilterEngine::apply_filter(&mut layer.grid, &payload.filter);
+    FilterEngine::apply_filter(&mut guard.document.layers[idx].grid, &payload.filter);
     Ok(guard.document.get_info())
 }
 
@@ -325,99 +275,6 @@ pub fn get_layer_histogram(
 }
 
 #[tauri::command]
-pub fn render_viewport(
-    request: ViewportRenderRequest,
-    state: State<'_, SharedEngineState>,
-) -> tauri::ipc::Response {
-    let guard = state.lock();
-    let rgba = guard
-        .document
-        .render_viewport_rgba(request.vx, request.vy, request.vw, request.vh);
-    tauri::ipc::Response::new(rgba)
-}
-
-#[tauri::command]
-pub fn render_layer_viewport(
-    request: LayerViewportRenderRequest,
-    state: State<'_, SharedEngineState>,
-) -> Result<tauri::ipc::Response, String> {
-    let guard = state.lock();
-    let rgba = guard
-        .document
-        .render_layer_viewport_rgba(
-            &request.layer_id,
-            request.vx,
-            request.vy,
-            request.vw,
-            request.vh,
-        )
-        .ok_or_else(|| "Layer not found".to_string())?;
-
-    Ok(tauri::ipc::Response::new(rgba))
-}
-
-#[tauri::command]
-pub fn export_document_image(
-    format: String,
-    quality: Option<u8>,
-    state: State<'_, SharedEngineState>,
-) -> Result<Vec<u8>, String> {
-    let doc = state.lock().document.clone();
-    // The GPU prototype omits clipping and several blend modes. Use the same
-    // compositor as viewport rendering until GPU parity is covered by tests.
-    let raw_rgba = doc.render_viewport_rgba(0, 0, doc.width, doc.height);
-
-    let img_buffer = image::RgbaImage::from_raw(doc.width, doc.height, raw_rgba)
-        .ok_or_else(|| "Failed to construct RGBA image buffer".to_string())?;
-
-    let mut cursor = Cursor::new(Vec::new());
-    let fmt_lower = format.to_lowercase();
-
-    match fmt_lower.as_str() {
-        "jpeg" | "jpg" => {
-            let rgb_img = image::DynamicImage::ImageRgba8(img_buffer).to_rgb8();
-            let q = quality.unwrap_or(92).clamp(1, 100);
-            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cursor, q);
-            encoder
-                .encode_image(&rgb_img)
-                .map_err(|e| format!("JPEG encode error: {}", e))?;
-        }
-        "webp" => {
-            img_buffer
-                .write_to(&mut cursor, image::ImageFormat::WebP)
-                .map_err(|e| format!("WebP encode error: {}", e))?;
-        }
-        "bmp" => {
-            img_buffer
-                .write_to(&mut cursor, image::ImageFormat::Bmp)
-                .map_err(|e| format!("BMP encode error: {}", e))?;
-        }
-        "tiff" | "tif" => {
-            img_buffer
-                .write_to(&mut cursor, image::ImageFormat::Tiff)
-                .map_err(|e| format!("TIFF encode error: {}", e))?;
-        }
-        "ico" => {
-            img_buffer
-                .write_to(&mut cursor, image::ImageFormat::Ico)
-                .map_err(|e| format!("ICO encode error: {}", e))?;
-        }
-        _ => {
-            img_buffer
-                .write_to(&mut cursor, image::ImageFormat::Png)
-                .map_err(|e| format!("PNG encode error: {}", e))?;
-        }
-    }
-
-    Ok(cursor.into_inner())
-}
-
-#[tauri::command]
-pub fn read_file_binary(path: String) -> Result<Vec<u8>, String> {
-    std::fs::read(&path).map_err(|e| format!("Failed to read file '{}': {}", path, e))
-}
-
-#[tauri::command]
 pub fn layer_via_copy(
     payload: LayerViaCopyPayload,
     state: State<'_, SharedEngineState>,
@@ -425,11 +282,7 @@ pub fn layer_via_copy(
     let mut guard = state.lock();
     guard.push_history("Layer via Copy");
 
-    let active_id = guard
-        .document
-        .active_layer_id
-        .clone()
-        .unwrap_or_else(|| "".to_string());
+    let active_id = guard.document.active_layer_id.clone().unwrap_or_default();
     let base_name = guard
         .document
         .layers
@@ -463,32 +316,16 @@ pub fn move_selection_content(
     state: State<'_, SharedEngineState>,
 ) -> Result<String, String> {
     let mut guard = state.lock();
+    let idx = resolve_unlocked_layer_idx(
+        &guard.document,
+        payload.layer_id.as_deref(),
+        "No active layer",
+    )?;
     guard.push_history("Move Selection Content");
 
-    let doc = &mut guard.document;
-    let layer = match payload
-        .layer_id
-        .as_deref()
-        .or(doc.active_layer_id.as_deref())
-    {
-        Some(id) => doc.layers.iter_mut().find(|l| l.id == id),
-        None => doc.layers.last_mut(),
-    }
-    .ok_or_else(|| "No active layer".to_string())?;
-
-    if layer.locked {
-        return Err("Layer is locked".to_string());
-    }
-
-    for dy in 0..payload.height as i32 {
-        for dx in 0..payload.width as i32 {
-            layer
-                .grid
-                .set_pixel_cow(payload.x + dx, payload.y + dy, [0, 0, 0, 0]);
-        }
-    }
-
-    layer.grid.write_region(
+    let grid = &mut guard.document.layers[idx].grid;
+    grid.clear_region(payload.x, payload.y, payload.width, payload.height);
+    grid.write_region(
         payload.x + payload.dx,
         payload.y + payload.dy,
         payload.width,

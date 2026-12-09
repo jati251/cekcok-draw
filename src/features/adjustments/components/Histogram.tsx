@@ -87,9 +87,9 @@ export const Histogram: React.FC<HistogramProps> = ({
   }, [doc, canvasRevision, inBlack, inWhite]);
 
   useEffect(() => {
-    if (shouldRender) {
-      renderHistogram();
-    }
+    if (!shouldRender) return;
+    const timer = window.setTimeout(renderHistogram, 120);
+    return () => window.clearTimeout(timer);
   }, [shouldRender, renderHistogram, theme]);
 
   return (

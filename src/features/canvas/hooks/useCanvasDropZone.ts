@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
+import { toast } from '@/stores/toastStore';
 import { isTauriEnvironment } from '@/services/tauriBridge';
 
 let isHandlingDropLock = false;
@@ -54,7 +55,6 @@ export const useCanvasDropZone = () => {
         }
       }
     } catch (error) {
-      const { toast } = await import('@/stores/toastStore');
       toast.error('Import failed', String(error));
     } finally {
       isHandlingDropLock = false;
@@ -101,7 +101,6 @@ export const useCanvasDropZone = () => {
                   }
                 }
               } catch (error) {
-                const { toast } = await import('@/stores/toastStore');
                 toast.error('Import failed', String(error));
               } finally {
                 isHandlingDropLock = false;

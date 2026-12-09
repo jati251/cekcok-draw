@@ -3,7 +3,10 @@ import { createCanvas } from '@napi-rs/canvas';
 import { normalizeHexColor } from '../src/utils/color';
 import { computeTransformDrag } from '../src/features/canvas/utils/transformMath';
 import { DEFAULT_WARP_CORNERS } from '../src/features/canvas/utils/transformUtils';
-import { applyGaussianBlur, applyBrightnessContrast } from '../src/features/adjustments/utils/filters';
+import {
+  applyGaussianBlur,
+  applyBrightnessContrast,
+} from '../src/features/adjustments/utils/filters';
 import { computeFitZoom } from '../src/features/canvas/hooks/useCanvasViewport';
 import { createDocument } from '../src/services/api/documentApi';
 import { writeLayerPixels } from '../src/services/api/layerApi';
@@ -108,7 +111,15 @@ describe('viewport fit calculation and history redo visibility', () => {
 
   it('exposes future redo entries and tracks historyIndex across undo/redo', async () => {
     const doc = await createDocument('HistTest', 4, 4);
-    await writeLayerPixels(0, 0, 1, 1, new Uint8Array([255, 0, 0, 255]), doc.active_layer_id, 'Dot');
+    await writeLayerPixels(
+      0,
+      0,
+      1,
+      1,
+      new Uint8Array([255, 0, 0, 255]),
+      doc.active_layer_id,
+      'Dot'
+    );
     const undone = await undoWithLayers();
     expect(undone.history.length).toBeGreaterThan(undone.historyIndex + 1);
     expect(undone.history[undone.historyIndex + 1].description).toBe('Dot');

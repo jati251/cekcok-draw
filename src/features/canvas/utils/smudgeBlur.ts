@@ -4,6 +4,9 @@
  * to eliminate ghosting artifacts, stepping bands, and lag.
  */
 
+let blurCopyScratch = new Uint8ClampedArray(0);
+let blurTempScratch = new Float32Array(0);
+
 export const applyLocalBlur = (
   ctx: CanvasRenderingContext2D,
   docWidth: number,
@@ -25,17 +28,21 @@ export const applyLocalBlur = (
 
   if (w <= 1 || h <= 1) return;
 
-  // 1. Get raw pixel buffer
+  // 1. Get raw pixel buffer (reuse module scratch arrays to avoid per-dab GC churn)
   const imgData = ctx.getImageData(minX, minY, w, h);
   const data = imgData.data;
-  const copy = new Uint8ClampedArray(data);
+  const byteLen = w * h * 4;
+  if (blurCopyScratch.length < byteLen) blurCopyScratch = new Uint8ClampedArray(byteLen);
+  if (blurTempScratch.length < byteLen) blurTempScratch = new Float32Array(byteLen);
+  blurCopyScratch.set(data);
+  const copy = blurCopyScratch;
 
   // 2. Perform fast separable box blur passes
   const boxR = Math.max(1, Math.min(8, Math.round(blurRadius)));
   const boxSize = boxR * 2 + 1;
 
   // Horizontal blur pass
-  const temp = new Float32Array(w * h * 4);
+  const temp = blurTempScratch;
   for (let y = 0; y < h; y++) {
     let rSum = 0,
       gSum = 0,

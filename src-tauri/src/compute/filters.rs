@@ -113,99 +113,121 @@ impl FilterEngine {
         }
     }
 
+    /// O(W * H) sliding-window separable box blur (reuses one scratch buffer across tiles)
     fn gaussian_blur(grid: &mut SparseTileGrid, radius: f32) {
-        if radius <= 0.0 {
+        if !radius.is_finite() || radius <= 0.0 {
             return;
         }
-        let r = radius.round() as usize;
-        if r == 0 {
-            return;
-        }
+        let r = (radius.round() as usize).clamp(1, 128);
         let coords = grid.get_allocated_coords();
+        if coords.is_empty() {
+            return;
+        }
+        const N: usize = 512;
+        let mut temp = vec![[0u8; 4]; N * N];
+        let win = (2 * r + 1) as u32;
+
         for coord in coords {
-            if let Some(tile) = grid.get_tile_mut(&coord) {
-                let mut temp = vec![[0u8; 4]; 512 * 512];
-                // Horizontal pass
-                for y in 0..512 {
-                    for x in 0..512 {
-                        let mut sum_r = 0u32;
-                        let mut sum_g = 0u32;
-                        let mut sum_b = 0u32;
-                        let mut sum_a = 0u32;
-                        let mut count = 0u32;
-                        let start_x = if x >= r { x - r } else { 0 };
-                        let end_x = (x + r).min(511);
-                        for kx in start_x..=end_x {
-                            let [pr, pg, pb, pa] = tile.get_pixel(kx as u32, y as u32);
-                            sum_r += pr as u32;
-                            sum_g += pg as u32;
-                            sum_b += pb as u32;
-                            sum_a += pa as u32;
-                            count += 1;
-                        }
-                        let idx = y * 512 + x;
-                        temp[idx] = [
-                            (sum_r / count) as u8,
-                            (sum_g / count) as u8,
-                            (sum_b / count) as u8,
-                            (sum_a / count) as u8,
-                        ];
-                    }
+            let Some(tile) = grid.get_tile_mut(&coord) else {
+                continue;
+            };
+            // Horizontal sliding-window pass (premultiplied alpha to avoid dark halos)
+            for y in 0..N {
+                let row_off = y * N * 4;
+                let mut sr = 0u32;
+                let mut sg = 0u32;
+                let mut sb = 0u32;
+                let mut sa = 0u32;
+                for kx in -(r as isize)..=(r as isize) {
+                    let cx = kx.clamp(0, (N - 1) as isize) as usize;
+                    let idx = row_off + cx * 4;
+                    let a = tile.data[idx + 3] as u32;
+                    sr += tile.data[idx] as u32 * a;
+                    sg += tile.data[idx + 1] as u32 * a;
+                    sb += tile.data[idx + 2] as u32 * a;
+                    sa += a;
                 }
-                // Vertical pass back to tile
-                for x in 0..512 {
-                    for y in 0..512 {
-                        let mut sum_r = 0u32;
-                        let mut sum_g = 0u32;
-                        let mut sum_b = 0u32;
-                        let mut sum_a = 0u32;
-                        let mut count = 0u32;
-                        let start_y = if y >= r { y - r } else { 0 };
-                        let end_y = (y + r).min(511);
-                        for ky in start_y..=end_y {
-                            let [pr, pg, pb, pa] = temp[ky * 512 + x];
-                            sum_r += pr as u32;
-                            sum_g += pg as u32;
-                            sum_b += pb as u32;
-                            sum_a += pa as u32;
-                            count += 1;
-                        }
-                        tile.set_pixel(
-                            x as u32,
-                            y as u32,
-                            [
-                                (sum_r / count) as u8,
-                                (sum_g / count) as u8,
-                                (sum_b / count) as u8,
-                                (sum_a / count) as u8,
-                            ],
-                        );
-                    }
+                for x in 0..N {
+                    let out_a = sa / win;
+                    temp[y * N + x] = if out_a > 0 {
+                        [
+                            (sr / sa).min(255) as u8,
+                            (sg / sa).min(255) as u8,
+                            (sb / sa).min(255) as u8,
+                            out_a.min(255) as u8,
+                        ]
+                    } else {
+                        [0, 0, 0, 0]
+                    };
+                    let add_x = (x + r + 1).min(N - 1);
+                    let sub_x = x.saturating_sub(r);
+                    let add_i = row_off + add_x * 4;
+                    let sub_i = row_off + sub_x * 4;
+                    let aa = tile.data[add_i + 3] as u32;
+                    let sa_sub = tile.data[sub_i + 3] as u32;
+                    sr = sr + tile.data[add_i] as u32 * aa - tile.data[sub_i] as u32 * sa_sub;
+                    sg = sg + tile.data[add_i + 1] as u32 * aa
+                        - tile.data[sub_i + 1] as u32 * sa_sub;
+                    sb = sb + tile.data[add_i + 2] as u32 * aa
+                        - tile.data[sub_i + 2] as u32 * sa_sub;
+                    sa = sa + aa - sa_sub;
                 }
             }
+            // Vertical sliding-window pass back into tile
+            for x in 0..N {
+                let mut sr = 0u32;
+                let mut sg = 0u32;
+                let mut sb = 0u32;
+                let mut sa = 0u32;
+                for ky in -(r as isize)..=(r as isize) {
+                    let cy = ky.clamp(0, (N - 1) as isize) as usize;
+                    let p = temp[cy * N + x];
+                    let a = p[3] as u32;
+                    sr += p[0] as u32 * a;
+                    sg += p[1] as u32 * a;
+                    sb += p[2] as u32 * a;
+                    sa += a;
+                }
+                for y in 0..N {
+                    let out_a = sa / win;
+                    let off = (y * N + x) * 4;
+                    if out_a > 0 {
+                        tile.data[off] = (sr / sa).min(255) as u8;
+                        tile.data[off + 1] = (sg / sa).min(255) as u8;
+                        tile.data[off + 2] = (sb / sa).min(255) as u8;
+                        tile.data[off + 3] = out_a.min(255) as u8;
+                    } else {
+                        tile.data[off..off + 4].fill(0);
+                    }
+                    let add_y = (y + r + 1).min(N - 1);
+                    let sub_y = y.saturating_sub(r);
+                    let pa = temp[add_y * N + x];
+                    let ps = temp[sub_y * N + x];
+                    let aa = pa[3] as u32;
+                    let sa_sub = ps[3] as u32;
+                    sr = sr + pa[0] as u32 * aa - ps[0] as u32 * sa_sub;
+                    sg = sg + pa[1] as u32 * aa - ps[1] as u32 * sa_sub;
+                    sb = sb + pa[2] as u32 * aa - ps[2] as u32 * sa_sub;
+                    sa = sa + aa - sa_sub;
+                }
+            }
+            tile.is_dirty = true;
         }
     }
 
-    /// Parallel 256-bin luminance histogram computation across all allocated tiles
+    /// 256-bin luminance histogram computation across all allocated tiles
     pub fn calculate_histogram(grid: &SparseTileGrid) -> [u32; 256] {
         let mut histogram = [0u32; 256];
-        let coords = grid.get_allocated_coords();
-
-        for coord in coords {
-            if let Some(tile) = grid.get_tile(&coord) {
-                for y in 0..512 {
-                    for x in 0..512 {
-                        let [r, g, b, a] = tile.get_pixel(x, y);
-                        if a > 0 {
-                            let gray = (0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32)
-                                .round() as usize;
-                            histogram[gray.min(255)] += 1;
-                        }
-                    }
+        for (_, tile) in grid.iter() {
+            for px in tile.data.chunks_exact(4) {
+                if px[3] > 0 {
+                    // Integer Rec.601 luma approximation (fast & exact within ±1)
+                    let gray = ((77 * px[0] as u32 + 150 * px[1] as u32 + 29 * px[2] as u32 + 128)
+                        >> 8) as usize;
+                    histogram[gray.min(255)] += 1;
                 }
             }
         }
-
         histogram
     }
 
@@ -303,61 +325,53 @@ impl FilterEngine {
         if width == 0 {
             return;
         }
-        let mut flipped_pixels: Vec<(i32, i32, [u8; 4])> = Vec::new();
-
-        let coords = grid.get_allocated_coords();
-        for coord in coords {
-            if let Some(tile) = grid.get_tile(&coord) {
-                let start_x = coord.x * 512;
-                let start_y = coord.y * 512;
-                for y in 0..512 {
-                    for x in 0..512 {
-                        let [r, g, b, a] = tile.get_pixel(x, y);
-                        if a > 0 {
-                            let orig_x = start_x + x as i32;
-                            let orig_y = start_y + y as i32;
-                            let new_x = width as i32 - 1 - orig_x;
-                            flipped_pixels.push((new_x, orig_y, [r, g, b, a]));
-                        }
+        let mut next = SparseTileGrid::new();
+        for (coord, tile) in grid.iter() {
+            let start_x = coord.x * 512;
+            let start_y = coord.y * 512;
+            for y in 0..512 {
+                let row = y * 512 * 4;
+                for x in 0..512 {
+                    let off = row + x * 4;
+                    let a = tile.data[off + 3];
+                    if a > 0 {
+                        let new_x = width as i32 - 1 - (start_x + x as i32);
+                        next.set_pixel_cow(
+                            new_x,
+                            start_y + y as i32,
+                            [tile.data[off], tile.data[off + 1], tile.data[off + 2], a],
+                        );
                     }
                 }
             }
         }
-
-        grid.clear();
-        for (x, y, color) in flipped_pixels {
-            grid.set_pixel_cow(x, y, color);
-        }
+        *grid = next;
     }
 
     fn flip_vertical(grid: &mut SparseTileGrid, height: u32) {
         if height == 0 {
             return;
         }
-        let mut flipped_pixels: Vec<(i32, i32, [u8; 4])> = Vec::new();
-
-        let coords = grid.get_allocated_coords();
-        for coord in coords {
-            if let Some(tile) = grid.get_tile(&coord) {
-                let start_x = coord.x * 512;
-                let start_y = coord.y * 512;
-                for y in 0..512 {
-                    for x in 0..512 {
-                        let [r, g, b, a] = tile.get_pixel(x, y);
-                        if a > 0 {
-                            let orig_x = start_x + x as i32;
-                            let orig_y = start_y + y as i32;
-                            let new_y = height as i32 - 1 - orig_y;
-                            flipped_pixels.push((orig_x, new_y, [r, g, b, a]));
-                        }
+        let mut next = SparseTileGrid::new();
+        for (coord, tile) in grid.iter() {
+            let start_x = coord.x * 512;
+            let start_y = coord.y * 512;
+            for y in 0..512 {
+                let row = y * 512 * 4;
+                let new_y = height as i32 - 1 - (start_y + y as i32);
+                for x in 0..512 {
+                    let off = row + x * 4;
+                    let a = tile.data[off + 3];
+                    if a > 0 {
+                        next.set_pixel_cow(
+                            start_x + x as i32,
+                            new_y,
+                            [tile.data[off], tile.data[off + 1], tile.data[off + 2], a],
+                        );
                     }
                 }
             }
         }
-
-        grid.clear();
-        for (x, y, color) in flipped_pixels {
-            grid.set_pixel_cow(x, y, color);
-        }
+        *grid = next;
     }
 }

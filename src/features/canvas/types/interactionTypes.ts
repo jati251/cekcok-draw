@@ -39,7 +39,10 @@ export interface UseCanvasInteractionsProps {
     pt3?: BrushPoint | null
   ) => void;
   setCursorPos: (pos: { x: number; y: number }) => void;
-  moveDrag: { start: { x: number; y: number }; current: { x: number; y: number } } | null;
+  moveDragRef: React.RefObject<{
+    start: { x: number; y: number };
+    current: { x: number; y: number };
+  } | null>;
   updateMove: (pos: { x: number; y: number }) => void;
   gradientDrag: { start: { x: number; y: number }; current: { x: number; y: number } } | null;
   applyGradient: (start: { x: number; y: number }, end: { x: number; y: number }) => void;

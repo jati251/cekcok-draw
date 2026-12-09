@@ -5,15 +5,18 @@ use std::sync::Arc;
 #[derive(Clone, Default)]
 pub struct SparseTileGrid {
     tiles: HashMap<TileCoord, SharedTile>,
-    dirty_coords: Vec<TileCoord>,
 }
 
 impl SparseTileGrid {
     pub fn new() -> Self {
         Self {
             tiles: HashMap::new(),
-            dirty_coords: Vec::new(),
         }
+    }
+
+    #[inline]
+    pub fn get_tile_ref(&self, coord: &TileCoord) -> Option<&Tile> {
+        self.tiles.get(coord).map(Arc::as_ref)
     }
 
     pub fn get_tile(&self, coord: &TileCoord) -> Option<SharedTile> {
@@ -25,14 +28,10 @@ impl SparseTileGrid {
     }
 
     pub fn insert_tile(&mut self, coord: TileCoord, tile: Tile) {
-        self.dirty_coords.push(coord);
         self.tiles.insert(coord, Arc::new(tile));
     }
 
     pub fn get_or_create_mut(&mut self, coord: TileCoord) -> &mut Tile {
-        if self.dirty_coords.last() != Some(&coord) {
-            self.dirty_coords.push(coord);
-        }
         let shared = self
             .tiles
             .entry(coord)
@@ -45,13 +44,11 @@ impl SparseTileGrid {
     }
 
     pub fn get_tile_mut(&mut self, coord: &TileCoord) -> Option<&mut Tile> {
-        if self.dirty_coords.last() != Some(coord) {
-            self.dirty_coords.push(*coord);
-        }
         let shared = self.tiles.get_mut(coord)?;
         Some(Arc::make_mut(shared))
     }
 
+    #[inline]
     pub fn get_pixel(&self, global_x: i32, global_y: i32) -> [u8; 4] {
         if global_x < 0 || global_y < 0 {
             return [0, 0, 0, 0];
@@ -61,7 +58,7 @@ impl SparseTileGrid {
         let local_x = (global_x % (TILE_SIZE as i32)) as u32;
         let local_y = (global_y % (TILE_SIZE as i32)) as u32;
         let coord = TileCoord::new(tile_x, tile_y, 0);
-        if let Some(tile) = self.get_tile(&coord) {
+        if let Some(tile) = self.get_tile_ref(&coord) {
             tile.get_pixel(local_x, local_y)
         } else {
             [0, 0, 0, 0]
@@ -151,9 +148,6 @@ impl SparseTileGrid {
 
                         if is_full_tile {
                             self.tiles.remove(&coord);
-                            if self.dirty_coords.last() != Some(&coord) {
-                                self.dirty_coords.push(coord);
-                            }
                         } else {
                             let tile = self.get_or_create_mut(coord);
                             for gy in inter_min_y..inter_max_y {
@@ -216,7 +210,6 @@ impl SparseTileGrid {
             return;
         }
         let old_tiles = std::mem::take(&mut self.tiles);
-        self.dirty_coords.clear();
 
         let ts = TILE_SIZE as i32;
         if dx % ts == 0 && dy % ts == 0 {
@@ -339,15 +332,55 @@ impl SparseTileGrid {
         tile.blend_pixel_over(local_x, local_y, r, g, b, a);
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&TileCoord, &SharedTile)> {
-        self.tiles.iter()
+    /// Clears a rectangular region without allocating new tiles and prunes emptied tiles.
+    pub fn clear_region(&mut self, x: i32, y: i32, width: u32, height: u32) {
+        if width == 0 || height == 0 {
+            return;
+        }
+        let ts = TILE_SIZE as i32;
+        let start_x = x.max(0);
+        let start_y = y.max(0);
+        let end_x = x.saturating_add(width as i32);
+        let end_y = y.saturating_add(height as i32);
+        if start_x >= end_x || start_y >= end_y {
+            return;
+        }
+
+        let start_tx = start_x / ts;
+        let end_tx = (end_x - 1) / ts;
+        let start_ty = start_y / ts;
+        let end_ty = (end_y - 1) / ts;
+
+        let mut emptied = Vec::new();
+        for ty in start_ty..=end_ty {
+            for tx in start_tx..=end_tx {
+                let coord = TileCoord::new(tx, ty, 0);
+                if let Some(tile) = self.get_tile_mut(&coord) {
+                    let tile_ox = tx * ts;
+                    let tile_oy = ty * ts;
+                    let lx0 = (start_x - tile_ox).max(0) as usize;
+                    let ly0 = (start_y - tile_oy).max(0) as usize;
+                    let lx1 = (end_x - tile_ox).min(ts) as usize;
+                    let ly1 = (end_y - tile_oy).min(ts) as usize;
+                    let row_bytes = (lx1 - lx0) * 4;
+                    for ly in ly0..ly1 {
+                        let off = (ly * TILE_SIZE as usize + lx0) * 4;
+                        tile.data[off..off + row_bytes].fill(0);
+                    }
+                    tile.is_dirty = true;
+                    if tile.is_empty() {
+                        emptied.push(coord);
+                    }
+                }
+            }
+        }
+        for coord in emptied {
+            self.tiles.remove(&coord);
+        }
     }
 
-    pub fn drain_dirty(&mut self) -> Vec<TileCoord> {
-        let mut coords = std::mem::take(&mut self.dirty_coords);
-        coords.sort_unstable_by(|a, b| (a.x, a.y, a.lod).cmp(&(b.x, b.y, b.lod)));
-        coords.dedup();
-        coords
+    pub fn iter(&self) -> impl Iterator<Item = (&TileCoord, &SharedTile)> {
+        self.tiles.iter()
     }
 
     pub fn tile_count(&self) -> usize {
@@ -356,7 +389,6 @@ impl SparseTileGrid {
 
     pub fn clear(&mut self) {
         self.tiles.clear();
-        self.dirty_coords.clear();
     }
 }
 

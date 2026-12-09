@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useState } from 'react';
 import { useDocumentStore } from '@/stores/documentStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -9,9 +9,21 @@ import { formatPercentage } from '@/utils/formatters';
 const PREVIEW_W = 240;
 const PREVIEW_H = 128;
 
-export const CanvasNavigator: React.FC = () => {
+export const CanvasNavigator: React.FC = React.memo(() => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const draggingRef = useRef(false);
+  const [viewportSize, setViewportSize] = useState({ w: 900, h: 600 });
+
+  useEffect(() => {
+    const mainEl = typeof document !== 'undefined' ? document.querySelector('main') : null;
+    if (!mainEl) return;
+    const update = () =>
+      setViewportSize({ w: mainEl.clientWidth || 900, h: mainEl.clientHeight || 600 });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(mainEl);
+    return () => observer.disconnect();
+  }, []);
 
   const { doc, canvasRevision, rustSyncRevision } = useDocumentStore(
     useShallow((s) => ({
@@ -97,9 +109,8 @@ export const CanvasNavigator: React.FC = () => {
   const offX = (PREVIEW_W - drawW) / 2;
   const offY = (PREVIEW_H - drawH) / 2;
 
-  const mainEl = typeof document !== 'undefined' ? document.querySelector('main') : null;
-  const viewW = (mainEl?.clientWidth || 900) / zoom;
-  const viewH = (mainEl?.clientHeight || 600) / zoom;
+  const viewW = viewportSize.w / zoom;
+  const viewH = viewportSize.h / zoom;
   const centerDocX = doc.width / 2 - pan.x / zoom;
   const centerDocY = doc.height / 2 - pan.y / zoom;
 
@@ -127,6 +138,12 @@ export const CanvasNavigator: React.FC = () => {
           if (draggingRef.current) panToPointer(e.clientX, e.clientY);
         }}
         onPointerUp={(e) => {
+          draggingRef.current = false;
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        }}
+        onPointerCancel={(e) => {
           draggingRef.current = false;
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
@@ -217,4 +234,4 @@ export const CanvasNavigator: React.FC = () => {
       </div>
     </div>
   );
-};
+});

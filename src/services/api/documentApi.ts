@@ -6,6 +6,7 @@ import { invokeOrdered as invoke } from './coreApi';
 import { DocumentInfo } from '@/types';
 import { isTauriEnvironment, mockDoc, mockHistory, queueBackendOperation } from './coreApi';
 import { parseProject, decodeProjectPixels } from '@/features/document/utils/projectCodec';
+import { decodePackedLayerResponse, type UndoRedoWithLayersResult } from './historyApi';
 
 export async function createDocument(
   title: string,
@@ -166,7 +167,7 @@ export async function exportDocumentImage(
   quality = 90
 ): Promise<Uint8Array | null> {
   if (isTauriEnvironment()) {
-    const raw = await invoke<number[]>('export_document_image', {
+    const raw = await invoke<ArrayBuffer>('export_document_image', {
       format,
       quality,
     });
@@ -201,17 +202,14 @@ export async function getEngineStats(): Promise<{
 
 export async function readFileBinary(path: string): Promise<Uint8Array> {
   if (isTauriEnvironment()) {
-    const raw = await invoke<number[]>('read_file_binary', { path });
+    const raw = await invoke<ArrayBuffer>('read_file_binary', { path });
     return new Uint8Array(raw);
   }
   throw new Error('readFileBinary is only available in Tauri native mode');
 }
 
-export async function loadProject(
-  content: string
-): Promise<import('./historyApi').UndoRedoWithLayersResult> {
+export async function loadProject(content: string): Promise<UndoRedoWithLayersResult> {
   if (isTauriEnvironment()) {
-    const { decodePackedLayerResponse } = await import('./historyApi');
     const raw = await invoke<ArrayBuffer>('load_project', { content });
     return decodePackedLayerResponse(raw);
   }
@@ -240,11 +238,8 @@ export async function loadProject(
   };
 }
 
-export async function importImageFile(
-  filePath: string
-): Promise<import('./historyApi').UndoRedoWithLayersResult> {
+export async function importImageFile(filePath: string): Promise<UndoRedoWithLayersResult> {
   if (isTauriEnvironment()) {
-    const { decodePackedLayerResponse } = await import('./historyApi');
     const raw = await invoke<ArrayBuffer>('import_image_file', { filePath });
     return decodePackedLayerResponse(raw);
   }
@@ -256,11 +251,8 @@ export async function importImageFile(
   };
 }
 
-export async function openImageFile(
-  filePath: string
-): Promise<import('./historyApi').UndoRedoWithLayersResult> {
+export async function openImageFile(filePath: string): Promise<UndoRedoWithLayersResult> {
   if (isTauriEnvironment()) {
-    const { decodePackedLayerResponse } = await import('./historyApi');
     const raw = await invoke<ArrayBuffer>('open_image_file', { filePath });
     return decodePackedLayerResponse(raw);
   }

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useDocumentStore } from '@/stores/documentStore';
+import { toast } from '@/stores/toastStore';
 import { RotateCw } from 'lucide-react';
 import { TransformState, TransformMode } from '@/types';
 import * as bridge from '@/services/tauriBridge';
@@ -96,19 +97,13 @@ export const TransformOverlay: React.FC<Props> = ({ zoom }) => {
         transformState.baseLayerCanvas &&
         previewCanvasRef.current
       ) {
-        const finalCanvas = document.createElement('canvas');
-        finalCanvas.width = doc.width;
-        finalCanvas.height = doc.height;
-        const fCtx = finalCanvas.getContext('2d');
-        if (fCtx) {
-          fCtx.drawImage(transformState.baseLayerCanvas, 0, 0);
-          const targetCanvas = document.getElementById(
-            `layer-canvas-${transformState.layerId}`
-          ) as HTMLCanvasElement | null;
-          targetCanvas?.getContext('2d')?.drawImage(previewCanvasRef.current, 0, 0);
-
-          fCtx.drawImage(previewCanvasRef.current, 0, 0);
-          const fullData = fCtx.getImageData(0, 0, doc.width, doc.height);
+        const targetCanvas = document.getElementById(
+          `layer-canvas-${transformState.layerId}`
+        ) as HTMLCanvasElement | null;
+        const targetCtx = targetCanvas?.getContext('2d');
+        if (targetCanvas && targetCtx) {
+          targetCtx.drawImage(previewCanvasRef.current, 0, 0);
+          const fullData = targetCtx.getImageData(0, 0, doc.width, doc.height);
 
           await bridge.writeLayerPixels(
             0,
@@ -150,7 +145,7 @@ export const TransformOverlay: React.FC<Props> = ({ zoom }) => {
         }));
       }
     } catch (error) {
-      console.error('Failed to transform layer:', error);
+      toast.error('Transform failed', String(error));
     }
 
     if (transformState.isSelection) {

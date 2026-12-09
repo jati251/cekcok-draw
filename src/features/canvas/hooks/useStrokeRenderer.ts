@@ -18,6 +18,8 @@ interface UseStrokeRendererProps {
   getToolColor: () => [number, number, number, number];
 }
 
+const MAX_STROKE_STEPS = 512;
+
 export const useStrokeRenderer = ({
   doc,
   activeTool,
@@ -44,10 +46,11 @@ export const useStrokeRenderer = ({
       pNext?: BrushPoint | null
     ) => {
       if (!doc) return;
+      const currentTool = useEditorStore.getState().activeTool || activeTool;
       const baseRadius = Math.max(0.5, brushSettings.size * 0.5);
 
       // 1. Smudge Tool (Direct Layer Canvas Modification)
-      if (activeTool === 'smudge') {
+      if (currentTool === 'smudge') {
         const ctx = getActiveLayerCtx();
         if (!ctx) return;
         ctx.save();
@@ -73,13 +76,13 @@ export const useStrokeRenderer = ({
       const avgRadius = computeEffectiveRadius(baseRadius, avgPressure, brushSettings, avgVelocity);
 
       // 2. Blur Tool
-      if (activeTool === 'blur') {
+      if (currentTool === 'blur') {
         const ctx = getActiveLayerCtx();
         if (!ctx) return;
         ctx.save();
         applySelectionClip(ctx);
         const stepSize = Math.max(2.0, avgRadius * 0.25);
-        const steps = Math.max(1, Math.ceil(chordDist / stepSize));
+        const steps = Math.min(MAX_STROKE_STEPS, Math.max(1, Math.ceil(chordDist / stepSize)));
 
         for (let i = 1; i <= steps; i++) {
           const t = i / steps;
@@ -111,7 +114,7 @@ export const useStrokeRenderer = ({
       }
 
       // 3. Eraser Tool
-      if (activeTool === 'eraser') {
+      if (currentTool === 'eraser') {
         const ctx = getActiveLayerCtx();
         if (!ctx) return;
         ctx.save();
@@ -119,7 +122,7 @@ export const useStrokeRenderer = ({
         ctx.globalCompositeOperation = 'destination-out';
 
         const stepSize = Math.max(0.75, avgRadius * (brushSettings.spacing ?? 0.15));
-        const steps = Math.max(1, Math.ceil(chordDist / stepSize));
+        const steps = Math.min(MAX_STROKE_STEPS, Math.max(1, Math.ceil(chordDist / stepSize)));
 
         for (let i = 1; i <= steps; i++) {
           const t = i / steps;
@@ -166,8 +169,8 @@ export const useStrokeRenderer = ({
       ctx.save();
       applySelectionClip(ctx);
 
-      if (activeTool === 'dodge') ctx.globalCompositeOperation = 'screen';
-      else if (activeTool === 'burn' || brushSettings.type === 'marker')
+      if (currentTool === 'dodge') ctx.globalCompositeOperation = 'screen';
+      else if (currentTool === 'burn' || brushSettings.type === 'marker')
         ctx.globalCompositeOperation = 'multiply';
       else ctx.globalCompositeOperation = 'source-over';
 
@@ -179,7 +182,7 @@ export const useStrokeRenderer = ({
             : (brushSettings.spacing ?? 0.15);
 
       const stepSize = Math.max(0.75, avgRadius * spacingMultiplier);
-      const steps = Math.max(1, Math.ceil(chordDist / stepSize));
+      const steps = Math.min(MAX_STROKE_STEPS, Math.max(1, Math.ceil(chordDist / stepSize)));
 
       for (let i = 1; i <= steps; i++) {
         const t = i / steps;
@@ -226,6 +229,7 @@ export const useStrokeRenderer = ({
   const drawInitialDot = useCallback(
     (p: BrushPoint) => {
       if (!doc) return;
+      const currentTool = useEditorStore.getState().activeTool || activeTool;
       const baseRadius = Math.max(0.5, brushSettings.size * 0.5);
       const effRadius = computeEffectiveRadius(
         baseRadius,
@@ -234,16 +238,16 @@ export const useStrokeRenderer = ({
         p.velocity || 0
       );
       const effAlpha = computeEffectiveAlpha(
-        activeTool === 'eraser' || activeTool === 'blur' || activeTool === 'smudge'
+        currentTool === 'eraser' || currentTool === 'blur' || currentTool === 'smudge'
           ? brushSettings.opacity * brushSettings.flow
           : brushSettings.flow,
         p.pressure,
         brushSettings
       );
 
-      if (activeTool === 'smudge') return;
+      if (currentTool === 'smudge') return;
 
-      if (activeTool === 'blur') {
+      if (currentTool === 'blur') {
         const ctx = getActiveLayerCtx();
         if (!ctx) return;
         ctx.save();
@@ -262,7 +266,7 @@ export const useStrokeRenderer = ({
         return;
       }
 
-      if (activeTool === 'eraser') {
+      if (currentTool === 'eraser') {
         const ctx = getActiveLayerCtx();
         if (!ctx) return;
         ctx.save();
@@ -295,8 +299,8 @@ export const useStrokeRenderer = ({
 
       ctx.save();
       applySelectionClip(ctx);
-      if (activeTool === 'dodge') ctx.globalCompositeOperation = 'screen';
-      else if (activeTool === 'burn' || brushSettings.type === 'marker')
+      if (currentTool === 'dodge') ctx.globalCompositeOperation = 'screen';
+      else if (currentTool === 'burn' || brushSettings.type === 'marker')
         ctx.globalCompositeOperation = 'multiply';
       else ctx.globalCompositeOperation = 'source-over';
 
